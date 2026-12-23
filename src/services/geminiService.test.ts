@@ -1,43 +1,82 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getTripRecommendations } from './geminiService';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { getTripRecommendations, getSuggestedItinerary } from './geminiService';
 
-vi.mock('@google/genai', () => {
-  return {
-    GoogleGenAI: vi.fn().mockImplementation(function () {
-      return {
-        models: {
-          generateContent: vi.fn().mockResolvedValue({
-            text: JSON.stringify([
-              {
-                destination: 'Santorini, Greece',
-                description: 'Stunning volcanic views and whitewashed villages.',
-                estimatedCost: 600,
-                activities: ['Sailing', 'Wine Tasting', 'Sunset Watch'],
-              },
-            ]),
-          }),
-        },
-      };
-    }),
-    Type: {
-      ARRAY: 'ARRAY',
-      OBJECT: 'OBJECT',
-      STRING: 'STRING',
-      NUMBER: 'NUMBER',
-    },
-  };
-});
+describe('geminiService API client', () => {
+  const originalFetch = globalThis.fetch;
 
-describe('geminiService', () => {
   beforeEach(() => {
-    import.meta.env.VITE_GEMINI_API_KEY = 'test-api-key';
+    vi.restoreAllMocks();
   });
 
-  it('fetches trip recommendations successfully', async () => {
-    const recommendations = await getTripRecommendations(4, 500, 'beach and warmth');
-    expect(recommendations).toHaveLength(1);
-    expect(recommendations[0].destination).toBe('Santorini, Greece');
-    expect(recommendations[0].estimatedCost).toBe(600);
-    expect(recommendations[0].activities).toContain('Sailing');
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('fetches trip recommendations from /api/ai/recommendations', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        recommendations: [
+          {
+            destination: 'Lisbon, Portugal',
+            description: 'Sunny hills, historic trams, and memorable group dinners.',
+            estimatedCost: 750,
+            activities: ['Tram 28', 'Pastel de Nata Tasting', 'Alfama Walk'],
+          },
+        ],
+      }),
+    } as Response);
+
+    const results = await getTripRecommendations(6, 800, 'walkable and coastal');
+    expect(results).toHaveLength(1);
+    expect(results[0].destination).toBe('Lisbon, Portugal');
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      '/api/ai/recommendations',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('fetches itinerary drafts from /api/ai/itinerary', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        items: [
+          {
+            dayNumber: 1,
+            time: '10:00',
+            title: 'Old town walking tour',
+            location: 'Baixa',
+            category: 'activity',
+            notes: 'Meet near Praca do Comercio.',
+            costEstimate: 25,
+          },
+        ],
+      }),
+    } as Response);
+
+    const items = await getSuggestedItinerary({
+      destination: 'Lisbon, Portugal',
+      days: 2,
+      groupSize: 4,
+      budgetPerPerson: 800,
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0].category).toBe('activity');
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      '/api/ai/itinerary',
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('propagates server errors cleanly', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: 'AI service is not configured.' }),
+    } as Response);
+
+    await expect(getTripRecommendations(4, 500, 'beach')).rejects.toThrow(
+      'AI service is not configured.'
+    );
   });
 });

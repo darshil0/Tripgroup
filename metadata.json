@@ -1,6 +1,6 @@
 {
   "name": "Tripgroup",
-  "description": "An AI-powered group holiday coordination platform featuring smart destination discovery, real-time financial tracking, and an editorial design system.",
+  "description": "A collaborative group holiday planning platform with shared itineraries, voting polls, expense splitting, task checklists, group chat, and AI destination and itinerary suggestions.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -3,7 +3,6 @@ import { getAuth } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer, Timestamp } from 'firebase/firestore';
 import firebaseConfigFile from '../../firebase-applet-config.json';
 
-// Support both environment variables and the config file
 const firebaseConfig = {
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfigFile.projectId,
   appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfigFile.appId,
@@ -18,10 +17,10 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth();
+export const auth = getAuth(app);
 
 /**
- * Normalizes Firestore data by converting all Timestamps to numbers (ms) recursively.
+ * Normalizes Firestore data by converting all Timestamps to epoch milliseconds recursively.
  */
 export function normalizeData<T>(data: any): T {
   if (!data || typeof data !== 'object') return data;
@@ -30,12 +29,11 @@ export function normalizeData<T>(data: any): T {
     return data.toMillis() as any;
   }
 
-  // Handle plain objects that look like Timestamps
   if ('seconds' in data && 'nanoseconds' in data && Object.keys(data).length === 2) {
     try {
       return new Timestamp(data.seconds, data.nanoseconds).toMillis() as any;
     } catch {
-      // Not a real timestamp, proceed
+      // Not a real timestamp
     }
   }
 
@@ -50,7 +48,6 @@ export function normalizeData<T>(data: any): T {
   return result as T;
 }
 
-// Test connection
 async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
@@ -92,7 +89,7 @@ export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
-) {
+): never {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
@@ -111,12 +108,7 @@ export function handleFirestoreError(
     path,
   };
 
-  // Predictable error message for logging and UI consumption
-  const message = `[FirestoreError] ${operationType.toUpperCase()} on ${path || 'unknown'}: ${errInfo.error}`;
-  console.error(message, errInfo);
-
-  // Throwing a standardized error object
-  const finalError = new Error(message);
-  (finalError as any).details = errInfo;
-  throw finalError;
+  const jsonMessage = JSON.stringify(errInfo);
+  console.error('Firestore Error:', jsonMessage);
+  throw new Error(jsonMessage);
 }

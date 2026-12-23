@@ -11,12 +11,24 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
-      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOptionalNumber(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
     }
 
     function incoming() {
@@ -28,116 +40,470 @@ service cloud.firestore {
     }
 
     // 2. Trip Access Helpers
+    function tripDoc(tripId) {
+      return get(/databases/$(database)/documents/trips/$(tripId)).data;
+    }
+
     function isTripParticipant(tripId) {
-      return isSignedIn() && (request.auth.uid in get(/databases/$(database)/documents/trips/$(tripId)).data.participantIds);
+      return isSignedIn() && (
+        tripDoc(tripId).adminId == request.auth.uid ||
+        request.auth.uid in tripDoc(tripId).participantIds
+      );
     }
 
     function isTripAdmin(tripId) {
-      return isSignedIn() && get(/databases/$(database)/documents/trips/$(tripId)).data.adminId == request.auth.uid;
+      return isSignedIn() && tripDoc(tripId).adminId == request.auth.uid;
     }
 
-    // 3. Entity Validations
-    function isValidTrip(data) {
-      return data.keys().hasAll(['name', 'destination', 'adminId', 'status', 'createdAt', 'updatedAt', 'groupSize', 'participantCount', 'participantIds']) &&
-             data.name is string && data.name.size() <= 100 &&
-             data.destination is string && data.destination.size() <= 200 &&
+    // 3. Entity Validation Blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll(['displayName', 'email', 'createdAt']) &&
+             data.keys().hasOnly(['displayName', 'email', 'photoURL', 'createdAt']) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+             isValidOptionalString(data, 'photoURL', 500) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidInvite(data) {
+      return data.keys().hasAll([
+               'tripId', 'tripName', 'destination', 'budget', 'groupSize',
+               'participantCount', 'status', 'active', 'createdBy', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'tripId', 'tripName', 'destination', 'startDate', 'endDate', 'budget',
+               'groupSize', 'participantCount', 'status', 'active', 'createdBy', 'createdAt'
+             ]) &&
+             isValidId(data.tripId) &&
+             data.tripName is string && data.tripName.size() >= 1 && data.tripName.size() <= 100 &&
+             data.destination is string && data.destination.size() >= 1 && data.destination.size() <= 200 &&
+             isValidOptionalString(data, 'startDate', 20) &&
+             isValidOptionalString(data, 'endDate', 20) &&
+             data.budget is number && data.budget >= 0 && data.budget <= 1000000 &&
              data.groupSize is int && data.groupSize >= 1 && data.groupSize <= 50 &&
-             data.participantCount is int && data.participantCount >= 0 &&
-             data.participantIds is list && data.participantIds.size() <= 50 &&
-             data.adminId == request.auth.uid &&
-             data.status in ['planning', 'confirmed', 'completed', 'cancelled'];
+             data.participantCount is int && data.participantCount >= 0 && data.participantCount <= 50 &&
+             data.status in ['planning', 'confirmed', 'completed', 'cancelled'] &&
+             data.active is bool &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll([
+               'name', 'destination', 'budget', 'groupSize', 'participantCount',
+               'participantIds', 'inviteCode', 'status', 'adminId', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'name', 'destination', 'startDate', 'endDate', 'budget', 'groupSize',
+               'participantCount', 'participantIds', 'inviteCode', 'lastJoinInviteCode',
+               'status', 'adminId', 'createdAt', 'updatedAt', 'totalAmountDue', 'paidAmount'
+             ]) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.destination is string && data.destination.size() >= 1 && data.destination.size() <= 200 &&
+             isValidOptionalString(data, 'startDate', 20) &&
+             isValidOptionalString(data, 'endDate', 20) &&
+             data.budget is number && data.budget >= 0 && data.budget <= 1000000 &&
+             data.groupSize is int && data.groupSize >= 1 && data.groupSize <= 50 &&
+             data.participantCount is int && data.participantCount >= 0 && data.participantCount <= 50 &&
+             data.participantIds is list && data.participantIds.size() >= 1 && data.participantIds.size() <= 50 &&
+             data.participantIds[0] is string &&
+             data.inviteCode is string && data.inviteCode.size() >= 8 && data.inviteCode.size() <= 64 &&
+             data.inviteCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+             isValidOptionalString(data, 'lastJoinInviteCode', 64) &&
+             data.status in ['planning', 'confirmed', 'completed', 'cancelled'] &&
+             data.adminId is string && data.adminId.size() >= 1 && data.adminId.size() <= 128 &&
+             isValidOptionalNumber(data, 'totalAmountDue', 0, 50000000) &&
+             isValidOptionalNumber(data, 'paidAmount', 0, 50000000) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
     }
 
     function isValidParticipant(data) {
-      return data.keys().hasAll(['userId', 'role', 'status']) &&
-             data.userId is string &&
+      return data.keys().hasAll(['userId', 'displayName', 'role', 'status', 'paid', 'amountPaid', 'joinedAt']) &&
+             data.keys().hasOnly([
+               'userId', 'displayName', 'photoURL', 'role', 'status',
+               'paid', 'amountPaid', 'insuranceSelected', 'joinedAt'
+             ]) &&
+             isValidId(data.userId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             isValidOptionalString(data, 'photoURL', 500) &&
              data.role in ['admin', 'member'] &&
-             data.status in ['invited', 'joined', 'declined'];
+             data.status in ['invited', 'joined', 'declined'] &&
+             data.paid is bool &&
+             data.amountPaid is number && data.amountPaid >= 0 && data.amountPaid <= 1000000 &&
+             (!( 'insuranceSelected' in data ) || data.insuranceSelected is bool) &&
+             data.joinedAt is timestamp;
     }
 
     function isValidMessage(data) {
       return data.keys().hasAll(['text', 'userId', 'userName', 'createdAt']) &&
-             data.text is string && data.text.size() <= 1000 &&
-             data.userId == request.auth.uid;
+             data.keys().hasOnly(['text', 'userId', 'userName', 'createdAt']) &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             data.userId == request.auth.uid &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidDocument(data) {
+      return data.keys().hasAll(['name', 'url', 'type', 'uploadedById', 'createdAt']) &&
+             data.keys().hasOnly(['name', 'url', 'type', 'uploadedById', 'createdAt']) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.url is string && data.url.size() >= 8 && data.url.size() <= 1000 &&
+             data.url.matches('^https?://.*$') &&
+             data.type in ['flight', 'hotel', 'excursion', 'general'] &&
+             data.uploadedById == request.auth.uid &&
+             data.createdAt is timestamp;
     }
 
     function isValidTask(data) {
-      return data.keys().hasAll(['title', 'completed', 'createdBy', 'createdAt']) &&
-             data.title is string && data.title.size() <= 200 &&
-             data.createdBy == request.auth.uid;
+      return data.keys().hasAll(['title', 'completed', 'priority', 'createdBy', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'title', 'description', 'dueDate', 'completed', 'priority',
+               'assigneeId', 'assigneeName', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+             isValidOptionalString(data, 'description', 1000) &&
+             isValidOptionalString(data, 'dueDate', 20) &&
+             data.completed is bool &&
+             data.priority in ['low', 'medium', 'high'] &&
+             isValidOptionalString(data, 'assigneeId', 128) &&
+             isValidOptionalString(data, 'assigneeName', 100) &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidItineraryItem(data) {
+      return data.keys().hasAll(['dayNumber', 'title', 'category', 'createdBy', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'dayNumber', 'time', 'title', 'location', 'category', 'notes',
+               'costEstimate', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.dayNumber is int && data.dayNumber >= 1 && data.dayNumber <= 60 &&
+             isValidOptionalString(data, 'time', 20) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             isValidOptionalString(data, 'location', 160) &&
+             data.category in ['activity', 'food', 'transport', 'lodging'] &&
+             isValidOptionalString(data, 'notes', 600) &&
+             isValidOptionalNumber(data, 'costEstimate', 0, 1000000) &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidPoll(data) {
+      return data.keys().hasAll(['question', 'type', 'options', 'votes', 'closed', 'createdBy', 'createdAt']) &&
+             data.keys().hasOnly(['question', 'type', 'options', 'votes', 'closed', 'createdBy', 'createdAt']) &&
+             data.question is string && data.question.size() >= 1 && data.question.size() <= 200 &&
+             data.type in ['date', 'destination', 'general'] &&
+             data.options is list && data.options.size() >= 2 && data.options.size() <= 10 &&
+             data.options[0] is map &&
+             data.votes is map && data.votes.size() <= 50 &&
+             data.closed is bool &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll([
+               'title', 'amount', 'category', 'paidById', 'paidByName',
+               'splitWithIds', 'date', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'title', 'amount', 'category', 'paidById', 'paidByName',
+               'splitWithIds', 'date', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
+             data.category in ['lodging', 'transport', 'food', 'activity', 'other'] &&
+             isValidId(data.paidById) &&
+             data.paidByName is string && data.paidByName.size() >= 1 && data.paidByName.size() <= 100 &&
+             data.splitWithIds is list && data.splitWithIds.size() >= 1 && data.splitWithIds.size() <= 50 &&
+             data.splitWithIds[0] is string &&
+             data.date is string && data.date.size() >= 8 && data.date.size() <= 20 &&
+             isValidOptionalString(data, 'notes', 400) &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidSettlement(data) {
+      return data.keys().hasAll([
+               'fromUserId', 'fromUserName', 'toUserId', 'toUserName',
+               'amount', 'createdBy', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'fromUserId', 'fromUserName', 'toUserId', 'toUserName',
+               'amount', 'note', 'createdBy', 'createdAt'
+             ]) &&
+             isValidId(data.fromUserId) &&
+             isValidId(data.toUserId) &&
+             data.fromUserId != data.toUserId &&
+             data.fromUserName is string && data.fromUserName.size() >= 1 && data.fromUserName.size() <= 100 &&
+             data.toUserName is string && data.toUserName.size() >= 1 && data.toUserName.size() <= 100 &&
+             data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
+             isValidOptionalString(data, 'note', 240) &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp;
     }
 
     // 4. Collection Rules
 
-    // User Profiles
+    // User Profiles (PII isolated to owner)
     match /users/{userId} {
-      allow read: if isSignedIn();
-      allow create: if isOwner(userId) && 
-        incoming().keys().hasAll(['displayName', 'email', 'createdAt']) &&
-        incoming().email is string;
-      allow update: if isOwner(userId) && 
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidId(userId) && isOwner(userId) &&
+        isValidUser(incoming()) && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(userId) && isOwner(userId) &&
+        isValidUser(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL']);
+    }
+
+    // Invite Previews (exact lookup only, never listable)
+    match /invites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+      allow list: if false;
+      allow create: if isVerifiedUser() && isValidId(inviteCode) &&
+        isValidInvite(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/trips/$(incoming().tripId)) &&
+        getAfter(/databases/$(database)/documents/trips/$(incoming().tripId)).data.adminId == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/trips/$(incoming().tripId)).data.inviteCode == inviteCode;
+      allow update: if isVerifiedUser() && isValidId(inviteCode) &&
+        isValidInvite(incoming()) &&
+        incoming().tripId == existing().tripId &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt && (
+          // Action: Admin refreshes preview metadata or revokes invite
+          (isTripAdmin(existing().tripId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'tripName', 'destination', 'startDate', 'endDate',
+              'budget', 'groupSize', 'participantCount', 'status', 'active'
+            ])) ||
+          // Action: Invited traveler increments preview count atomically with join
+          (existing().active == true &&
+            existing().status == 'planning' &&
+            incoming().participantCount == existing().participantCount + 1 &&
+            incoming().participantCount <= existing().groupSize &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['participantCount']) &&
+            existsAfter(/databases/$(database)/documents/trips/$(existing().tripId)/participants/$(request.auth.uid)))
+        );
+      allow delete: if isVerifiedUser() && isValidId(inviteCode) && isTripAdmin(existing().tripId);
     }
 
     // Trips
     match /trips/{tripId} {
-      allow get: if isSignedIn() && (
-        resource.data.adminId == request.auth.uid || 
-        request.auth.uid in resource.data.participantIds
+      allow get: if isSignedIn() && isValidId(tripId) && (
+        existing().adminId == request.auth.uid ||
+        request.auth.uid in existing().participantIds
       );
-      
+
       allow list: if isSignedIn() && (
-        resource.data.adminId == request.auth.uid || 
+        resource.data.adminId == request.auth.uid ||
         request.auth.uid in resource.data.participantIds
       );
-      
-      allow create: if isSignedIn() && isValidTrip(incoming()) && (
+
+      allow create: if isVerifiedUser() && isValidId(tripId) &&
+        isValidTrip(incoming()) &&
+        incoming().adminId == request.auth.uid &&
         incoming().participantIds.size() == 1 &&
         incoming().participantIds[0] == request.auth.uid &&
-        incoming().participantCount == 1
-      );
-      
-      allow update: if isTripAdmin(tripId) && isValidTrip(incoming()) && (
-        // Prevent changing immutable fields
+        incoming().participantCount == 1 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() && isValidId(tripId) &&
+        isValidTrip(incoming()) &&
         incoming().adminId == existing().adminId &&
         incoming().createdAt == existing().createdAt &&
-        // Strict field change control
-        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'destination', 'startDate', 'endDate', 'budget', 'groupSize', 'status', 'updatedAt', 'totalAmountDue', 'paidAmount', 'participantCount', 'participantIds'])
-      );
-      
-      // Participants Sub-collection
+        incoming().updatedAt == request.time && (
+          // Action: Trip admin updates trip details, dates, status, or invite code
+          (existing().adminId == request.auth.uid &&
+            existing().status != 'cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'destination', 'startDate', 'endDate', 'budget', 'groupSize',
+              'status', 'updatedAt', 'inviteCode', 'totalAmountDue', 'paidAmount',
+              'participantCount', 'participantIds'
+            ])) ||
+          // Action: Invited user joins atomically using the trip's secret inviteCode
+          (existing().status == 'planning' &&
+            !(request.auth.uid in existing().participantIds) &&
+            incoming().lastJoinInviteCode == existing().inviteCode &&
+            request.auth.uid in incoming().participantIds &&
+            incoming().participantIds.size() == existing().participantIds.size() + 1 &&
+            incoming().participantIds.hasAll(existing().participantIds) &&
+            incoming().participantCount == existing().participantCount + 1 &&
+            incoming().participantCount <= existing().groupSize &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'participantIds', 'participantCount', 'lastJoinInviteCode', 'updatedAt'
+            ]) &&
+            existsAfter(/databases/$(database)/documents/trips/$(tripId)/participants/$(request.auth.uid)))
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(tripId) && existing().adminId == request.auth.uid;
+
+      // Participants Subcollection
       match /participants/{userId} {
-        allow read: if isTripParticipant(tripId);
-        allow create: if isSignedIn() && (request.auth.uid == userId || isTripAdmin(tripId)) && isValidParticipant(incoming());
-        allow update: if (isOwner(userId) || isTripAdmin(tripId)) && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'amountPaid', 'paid', 'insuranceSelected'])
-        );
-        allow delete: if isTripAdmin(tripId) && userId != request.auth.uid;
+        allow read: if isSignedIn() && isTripParticipant(tripId);
+        allow create: if isVerifiedUser() && isValidId(tripId) && isValidId(userId) &&
+          isValidParticipant(incoming()) &&
+          incoming().userId == userId &&
+          request.auth.uid == userId &&
+          incoming().status == 'joined' &&
+          incoming().paid == false &&
+          incoming().amountPaid == 0 &&
+          incoming().joinedAt == request.time && (
+            // Admin adding themselves on trip creation
+            (incoming().role == 'admin' &&
+              getAfter(/databases/$(database)/documents/trips/$(tripId)).data.adminId == request.auth.uid) ||
+            // Member joining atomically with parent trip update
+            (incoming().role == 'member' &&
+              request.auth.uid in getAfter(/databases/$(database)/documents/trips/$(tripId)).data.participantIds)
+          );
+        allow update: if isVerifiedUser() && isValidId(tripId) && isValidId(userId) &&
+          isTripParticipant(tripId) &&
+          isValidParticipant(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().role == existing().role &&
+          incoming().joinedAt == existing().joinedAt && (
+            (isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'status', 'insuranceSelected'])) ||
+            (isTripAdmin(tripId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(userId) &&
+          isTripAdmin(tripId) && userId != request.auth.uid;
       }
 
-      // Messages Sub-collection
+      // Messages Subcollection
       match /messages/{messageId} {
-        allow read: if isTripParticipant(tripId);
-        allow create: if isTripParticipant(tripId) && isValidMessage(incoming());
+        allow read: if isSignedIn() && isTripParticipant(tripId);
+        allow create: if isVerifiedUser() && isValidId(tripId) && isValidId(messageId) &&
+          isTripParticipant(tripId) &&
+          isValidMessage(incoming()) &&
+          incoming().createdAt == request.time;
+        allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(messageId) &&
+          (isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().userId == request.auth.uid));
       }
 
-      // Documents Sub-collection
+      // Documents Subcollection
       match /documents/{docId} {
-        allow read: if isTripParticipant(tripId);
-        allow create: if isTripParticipant(tripId) && 
-          incoming().keys().hasAll(['name', 'url', 'uploadedById', 'createdAt']) &&
-          incoming().uploadedById == request.auth.uid;
-        allow delete: if isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().uploadedById == request.auth.uid);
+        allow read: if isSignedIn() && isTripParticipant(tripId);
+        allow create: if isVerifiedUser() && isValidId(tripId) && isValidId(docId) &&
+          isTripParticipant(tripId) &&
+          isValidDocument(incoming()) &&
+          incoming().createdAt == request.time;
+        allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(docId) &&
+          (isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().uploadedById == request.auth.uid));
       }
 
-      // Tasks Sub-collection
+      // Tasks Subcollection
       match /tasks/{taskId} {
-        allow read: if isTripParticipant(tripId);
-        allow create: if isTripParticipant(tripId) && isValidTask(incoming());
-        allow update: if isTripParticipant(tripId) && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'title', 'description', 'dueDate'])
-        );
-        allow delete: if isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().createdBy == request.auth.uid);
+        allow read: if isSignedIn() && isTripParticipant(tripId);
+        allow create: if isVerifiedUser() && isValidId(tripId) && isValidId(taskId) &&
+          isTripParticipant(tripId) &&
+          isValidTask(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(tripId) && isValidId(taskId) &&
+          isTripParticipant(tripId) &&
+          isValidTask(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'dueDate', 'completed', 'priority',
+            'assigneeId', 'assigneeName', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(taskId) &&
+          (isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().createdBy == request.auth.uid));
+      }
+
+      // Itinerary Subcollection
+      match /itinerary/{itemId} {
+        allow read: if isSignedIn() && isTripParticipant(tripId);
+        allow create: if isVerifiedUser() && isValidId(tripId) && isValidId(itemId) &&
+          isTripParticipant(tripId) &&
+          isValidItineraryItem(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(tripId) && isValidId(itemId) &&
+          isTripParticipant(tripId) &&
+          isValidItineraryItem(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'dayNumber', 'time', 'title', 'location', 'category', 'notes', 'costEstimate', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(itemId) &&
+          (isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().createdBy == request.auth.uid));
+      }
+
+      // Polls Subcollection
+      match /polls/{pollId} {
+        allow read: if isSignedIn() && isTripParticipant(tripId);
+        allow create: if isVerifiedUser() && isValidId(tripId) && isValidId(pollId) &&
+          isTripParticipant(tripId) &&
+          isValidPoll(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().closed == false &&
+          incoming().votes.size() == 0 &&
+          incoming().createdAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(tripId) && isValidId(pollId) &&
+          isTripParticipant(tripId) &&
+          isValidPoll(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt && (
+            (existing().closed == false &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['votes']) &&
+              incoming().votes.diff(existing().votes).affectedKeys().hasOnly([request.auth.uid])) ||
+            ((existing().createdBy == request.auth.uid || isTripAdmin(tripId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['closed']))
+          );
+        allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(pollId) &&
+          (isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().createdBy == request.auth.uid));
+      }
+
+      // Expenses Subcollection
+      match /expenses/{expenseId} {
+        allow read: if isSignedIn() && isTripParticipant(tripId);
+        allow create: if isVerifiedUser() && isValidId(tripId) && isValidId(expenseId) &&
+          isTripParticipant(tripId) &&
+          isValidExpense(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(tripId) && isValidId(expenseId) &&
+          (isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().createdBy == request.auth.uid)) &&
+          isValidExpense(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'amount', 'category', 'paidById', 'paidByName',
+            'splitWithIds', 'date', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(expenseId) &&
+          (isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().createdBy == request.auth.uid));
+      }
+
+      // Settlements Subcollection
+      match /settlements/{settlementId} {
+        allow read: if isSignedIn() && isTripParticipant(tripId);
+        allow create: if isVerifiedUser() && isValidId(tripId) && isValidId(settlementId) &&
+          isTripParticipant(tripId) &&
+          isValidSettlement(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(settlementId) &&
+          (isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().createdBy == request.auth.uid));
       }
     }
   }

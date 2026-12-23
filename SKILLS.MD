@@ -1,62 +1,37 @@
 ---
-name: Tripgroup AI Workflows
-description: AI workflow implementation, configuration, and data conventions in Tripgroup.
-version: 1.1.0
+name: Tripgroup Workflows & AI
+description: Server-side Gemini Interactions API workflows, configuration, and Firestore patterns in Tripgroup.
+version: 2.0.0
 owner: Engineering
 tags:
   - gemini
-  - ai-workflows
+  - interactions-api
   - firebase
   - group-travel
 ---
 
 # Tripgroup Workflows & Reference
 
-This document summarizes the actual AI integration, configuration constants, and Firebase patterns implemented in this repository.
+## 1. Server-Side Gemini Endpoints (`server.ts`)
 
-## 1. Destination Recommendation Engine
+Both AI features run exclusively on the Express backend using `@google/genai` (`^2.4.0`) and `ai.interactions.create` with `model: 'gemini-helium'`, `store: false`, and `httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }`. The API key is read from `process.env.GEMINI_API_KEY` (configured via **Settings > Secrets**).
 
-- **Service File**: `src/services/geminiService.ts`
-- **Exported Function**: `getTripRecommendations(groupSize, budgetPerPerson, preferences, retries = 2)`
-- **Model**: `gemini-2.0-flash` via `@google/genai` (`ai.models.generateContent`)
-- **API Key Lookup**: Reads `import.meta.env.VITE_GEMINI_API_KEY || import.meta.env.GEMINI_API_KEY` in the browser (there is no backend proxy in the current codebase).
-- **Output Schema**: JSON array matching `Recommendation`:
-  `{ destination: string, description: string, estimatedCost: number, activities: string[] }`
-- **Input Sanitization**: `sanitizeInput()` strips `[<>{}|[\]\\^`]`, removes `\b(system|user|assistant):\b` (case-insensitive), trims whitespace, and limits length to 300 characters.
-- **UI Caller**: `CreateTripModal` in `src/App.tsx` currently passes `formData.destination || 'anywhere warm'` as the `preferences` argument (`formData.preferences` is initialized in state but not bound to an input).
-- **Retries & Timeout Behavior**:
-  - Retries immediately up to `retries` times (`APP_CONFIG.RETRY_ATTEMPTS = 2`, so up to 3 total attempts) — there is no exponential backoff.
-  - Creates an `AbortController` with a 15-second timer, though `controller.signal` is not currently passed into `ai.models.generateContent()`.
-  - On exhausted retries or missing API key, returns `[]` and the modal displays a manual fallback button (`Skip AI & Create`).
+- **`POST /api/ai/recommendations`**: Suggests 3 destinations matching `groupSize`, `budgetPerPerson`, and `preferences`. Returns `{ recommendations: Recommendation[] }`.
+- **`POST /api/ai/itinerary`**: Generates structured day-by-day stops (`dayNumber`, `time`, `title`, `location`, `category`, `notes`, `costEstimate`) for a destination and travel style. Returns `{ items: SuggestedItineraryItem[] }`.
+- **Client Wrapper (`src/services/geminiService.ts`)**: Typed `fetch` helpers with `AbortController` timeouts and clean server error propagation.
+- **Retries**: Exponential backoff (`400ms * 2^attempt`, up to 2 retries) for transient errors; missing-key or quota errors return clear HTTP responses instead of mock data.
 
 ## 2. Shared Configuration (`src/constants.ts`)
 
-```ts
-export const APP_CONFIG = {
-  INSURANCE_PRICE: 45,
-  GEMINI_TIMEOUT: 15000,
-  MAX_GROUP_SIZE: 50,
-  MIN_GROUP_SIZE: 1,
-  RETRY_ATTEMPTS: 2,
-};
-```
+- `INSURANCE_PRICE`: `45` (reference estimate shown on Overview)
+- `MIN_GROUP_SIZE` / `MAX_GROUP_SIZE`: `1`–`50`
+- `GEMINI_TIMEOUT`: `15000`
+- `RETRY_ATTEMPTS`: `2`
 
-> Note: `src/services/geminiService.ts` hardcodes `15000` for its timeout timer rather than importing `APP_CONFIG.GEMINI_TIMEOUT`.
+## 3. Firestore Rules & Atomic Workflows
 
-## 3. Firebase Access & Data Normalization
-
-- **Initialization (`src/lib/firebase.ts`)**: Reads `VITE_FIREBASE_*` environment variables first and falls back to `firebase-applet-config.json`.
-- **Timestamp Normalization**: `normalizeData<T>()` recursively converts Firestore `Timestamp` instances and `{ seconds, nanoseconds }` plain objects into epoch milliseconds.
-- **Error Formatting**: `handleFirestoreError(error, operationType, path)` logs structured context (`authInfo`, `operationType`, `path`) and throws a standardized `Error`.
-- **Trip Visibility (`firestore.rules`)**:
-  - Trip `get` and `list` rules require `adminId == request.auth.uid` or `request.auth.uid in resource.data.participantIds`.
-  - Subcollections (`participants`, `messages`, `documents`, `tasks`) require `isTripParticipant(tripId)` for reads.
-- **Known Rule / Flow Gaps**:
-  - Non-members cannot currently read or update a trip document to complete the client-side `joinTrip` transaction, and no `/join/:id` route exists in `src/App.tsx`.
-  - `participants/{userId}` `allow create` does not restrict initial `role` or `paid` fields.
-
-## 4. Financial Tracking & Insurance Upsell
-
-- Tracks per-participant `paid`, `amountPaid`, and `insuranceSelected` fields in `/trips/{tripId}/participants/{userId}`.
-- Adds `APP_CONFIG.INSURANCE_PRICE` (`$45`) to `amountPaid` when a user selects protection in `InsuranceUpsellModal`.
-- **Current MVP Caveats**: Payment confirmation writes directly from the client without a payment processor/webhook, does not update `trip.paidAmount`, and displays a static deadline string (`22nd July, 2026`).
+- **Schema & Rules**: Synchronized between `firebase-blueprint.json` and `firestore.rules`, validated with `@firebase/eslint-plugin-security-rules`.
+- **Private Profiles**: `/users/{userId}` reads are restricted strictly to the profile owner.
+- **Secret Invite Joining**: Trip creation writes `/trips/{tripId}`, `/trips/{tripId}/participants/{adminUid}`, and `/invites/{inviteCode}` in one `writeBatch`. Invited users preview `/invites/{inviteCode}` on `/join/:inviteCode` and join in one atomic `writeBatch` verified by `lastJoinInviteCode == existing().inviteCode` and `existsAfter(...)`.
+- **Per-UID Poll Voting**: `polls/{pollId}` updates check `incoming().votes.diff(existing().votes).affectedKeys().hasOnly([request.auth.uid])`.
+- **Manual Expense Ledger**: Balances and minimal transfers are computed client-side in `src/lib/expenses.ts` from `/trips/{tripId}/expenses` and `/trips/{tripId}/settlements`.

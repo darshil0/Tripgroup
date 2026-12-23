@@ -1,126 +1,282 @@
 {
   "entities": {
-    "Trip": {
-      "title": "Trip",
-      "description": "Represents a group holiday booking.",
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private user account profile.",
       "type": "object",
       "properties": {
-        "name": { "type": "string", "description": "Name of the trip." },
-        "destination": { "type": "string", "description": "Destination city or country." },
-        "startDate": { "type": "string", "format": "date", "description": "When the trip starts." },
-        "endDate": { "type": "string", "format": "date", "description": "When the trip ends." },
-        "budget": { "type": "number", "description": "Per-person target budget." },
-        "groupSize": { "type": "integer", "description": "Maximum number of participants." },
-        "participantCount": { "type": "integer", "description": "Current number of participants." },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 200 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "email", "createdAt"]
+    },
+    "Invite": {
+      "title": "Trip Invite",
+      "description": "Minimal non-PII preview document keyed by a secret invite code.",
+      "type": "object",
+      "properties": {
+        "tripId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tripName": { "type": "string", "maxLength": 100 },
+        "destination": { "type": "string", "maxLength": 200 },
+        "startDate": { "type": "string", "format": "date", "maxLength": 20 },
+        "endDate": { "type": "string", "format": "date", "maxLength": 20 },
+        "budget": { "type": "number" },
+        "groupSize": { "type": "integer" },
+        "participantCount": { "type": "integer" },
         "status": {
           "type": "string",
-          "enum": ["planning", "confirmed", "completed", "cancelled"],
-          "description": "Current state of the trip."
+          "enum": ["planning", "confirmed", "completed", "cancelled"]
         },
-        "adminId": { "type": "string", "description": "UID of the trip creator." },
-        "createdAt": { "type": "number" },
-        "updatedAt": { "type": "number" },
-        "totalAmountDue": { "type": "number", "description": "Total cost of the booking." },
-        "paidAmount": { "type": "number", "description": "Total amount collected from group." }
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["name", "destination", "adminId", "status", "groupSize"]
+      "required": [
+        "tripId",
+        "tripName",
+        "destination",
+        "budget",
+        "groupSize",
+        "participantCount",
+        "status",
+        "active",
+        "createdBy",
+        "createdAt"
+      ]
+    },
+    "Trip": {
+      "title": "Trip",
+      "description": "Represents a collaborative group holiday.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 100 },
+        "destination": { "type": "string", "maxLength": 200 },
+        "startDate": { "type": "string", "format": "date", "maxLength": 20 },
+        "endDate": { "type": "string", "format": "date", "maxLength": 20 },
+        "budget": { "type": "number" },
+        "groupSize": { "type": "integer" },
+        "participantCount": { "type": "integer" },
+        "participantIds": { "type": "array" },
+        "inviteCode": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastJoinInviteCode": { "type": "string", "maxLength": 64 },
+        "status": {
+          "type": "string",
+          "enum": ["planning", "confirmed", "completed", "cancelled"]
+        },
+        "adminId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "totalAmountDue": { "type": "number" },
+        "paidAmount": { "type": "number" }
+      },
+      "required": [
+        "name",
+        "destination",
+        "budget",
+        "groupSize",
+        "participantCount",
+        "participantIds",
+        "inviteCode",
+        "status",
+        "adminId",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "Participant": {
       "title": "Participant",
-      "description": "A user who is part of a trip.",
+      "description": "A user who has joined a trip.",
       "type": "object",
       "properties": {
-        "userId": { "type": "string" },
-        "displayName": { "type": "string" },
-        "photoURL": { "type": "string" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "photoURL": { "type": "string", "maxLength": 500 },
         "role": { "type": "string", "enum": ["admin", "member"] },
         "status": { "type": "string", "enum": ["invited", "joined", "declined"] },
         "paid": { "type": "boolean" },
         "amountPaid": { "type": "number" },
-        "insuranceSelected": {
-          "type": "boolean",
-          "description": "Whether the user opted for trip insurance."
-        },
+        "insuranceSelected": { "type": "boolean" },
         "joinedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["userId", "role", "status"]
+      "required": ["userId", "displayName", "role", "status", "paid", "amountPaid", "joinedAt"]
     },
     "Message": {
       "title": "Message",
-      "description": "Coordination messages within a trip.",
+      "description": "Coordination chat message within a trip.",
       "type": "object",
       "properties": {
-        "text": { "type": "string" },
-        "userId": { "type": "string" },
-        "userName": { "type": "string" },
+        "text": { "type": "string", "maxLength": 1000 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 100 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["text", "userId"]
+      "required": ["text", "userId", "userName", "createdAt"]
     },
     "Document": {
       "title": "Document",
-      "description": "Tickets, passes, and booking confirmations.",
+      "description": "Shared external document link.",
       "type": "object",
       "properties": {
-        "name": { "type": "string" },
-        "url": { "type": "string" },
-        "type": { "type": "string", "description": "e.g., flight, hotel, excursion" },
-        "uploadedById": { "type": "string" },
+        "name": { "type": "string", "maxLength": 120 },
+        "url": { "type": "string", "maxLength": 1000, "pattern": "^https?://" },
+        "type": { "type": "string", "enum": ["flight", "hotel", "excursion", "general"] },
+        "uploadedById": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["name", "url", "uploadedById"]
-    },
-    "UserProfile": {
-      "title": "User Profile",
-      "description": "Public user info.",
-      "type": "object",
-      "properties": {
-        "displayName": { "type": "string" },
-        "photoURL": { "type": "string" },
-        "email": { "type": "string" },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["displayName", "email"]
+      "required": ["name", "url", "type", "uploadedById", "createdAt"]
     },
     "Task": {
       "title": "Task",
-      "description": "Logistics items to complete for the trip.",
+      "description": "Shared checklist item with optional assignee and priority.",
       "type": "object",
       "properties": {
-        "title": { "type": "string" },
-        "description": { "type": "string" },
-        "dueDate": { "type": "string", "format": "date" },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "dueDate": { "type": "string", "format": "date", "maxLength": 20 },
         "completed": { "type": "boolean" },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "assigneeId": { "type": "string", "maxLength": 128 },
+        "assigneeName": { "type": "string", "maxLength": 100 },
+        "createdBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
-        "createdBy": { "type": "string" }
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["title", "completed", "createdBy"]
+      "required": ["title", "completed", "priority", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ItineraryItem": {
+      "title": "Itinerary Item",
+      "description": "Day-by-day planned activity for a trip.",
+      "type": "object",
+      "properties": {
+        "dayNumber": { "type": "integer" },
+        "time": { "type": "string", "maxLength": 20 },
+        "title": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["activity", "food", "transport", "lodging"] },
+        "notes": { "type": "string", "maxLength": 600 },
+        "costEstimate": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dayNumber", "title", "category", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Poll": {
+      "title": "Poll",
+      "description": "Group voting poll for dates, destinations, or decisions.",
+      "type": "object",
+      "properties": {
+        "question": { "type": "string", "maxLength": 200 },
+        "type": { "type": "string", "enum": ["date", "destination", "general"] },
+        "options": { "type": "array" },
+        "votes": { "type": "object" },
+        "closed": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["question", "type", "options", "votes", "closed", "createdBy", "createdAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Shared trip expense split among selected participants.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "amount": { "type": "number" },
+        "category": { "type": "string", "enum": ["lodging", "transport", "food", "activity", "other"] },
+        "paidById": { "type": "string", "maxLength": 128 },
+        "paidByName": { "type": "string", "maxLength": 100 },
+        "splitWithIds": { "type": "array" },
+        "date": { "type": "string", "format": "date", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "amount",
+        "category",
+        "paidById",
+        "paidByName",
+        "splitWithIds",
+        "date",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Settlement": {
+      "title": "Settlement",
+      "description": "Recorded manual reimbursement between two trip members.",
+      "type": "object",
+      "properties": {
+        "fromUserId": { "type": "string", "maxLength": 128 },
+        "fromUserName": { "type": "string", "maxLength": 100 },
+        "toUserId": { "type": "string", "maxLength": 128 },
+        "toUserName": { "type": "string", "maxLength": 100 },
+        "amount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "fromUserId",
+        "fromUserName",
+        "toUserId",
+        "toUserName",
+        "amount",
+        "createdBy",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "Private user account profiles."
+    },
+    "/invites/{inviteCode}": {
+      "schema": "Invite",
+      "description": "Invite preview docs keyed by unguessable code."
+    },
     "/trips/{tripId}": {
       "schema": "Trip",
-      "description": "Main trip data."
+      "description": "Main trip records."
     },
     "/trips/{tripId}/participants/{userId}": {
       "schema": "Participant",
-      "description": "Users joined to this trip."
+      "description": "Members joined to a trip."
     },
     "/trips/{tripId}/messages/{messageId}": {
       "schema": "Message",
-      "description": "Real-time coordination."
+      "description": "Real-time group chat messages."
     },
     "/trips/{tripId}/documents/{docId}": {
       "schema": "Document",
-      "description": "Shared trip documents."
+      "description": "Shared external document links."
     },
     "/trips/{tripId}/tasks/{taskId}": {
       "schema": "Task",
-      "description": "Checklist of group tasks."
+      "description": "Enhanced trip checklist items."
     },
-    "/users/{userId}": {
-      "schema": "UserProfile",
-      "description": "User profile data."
+    "/trips/{tripId}/itinerary/{itemId}": {
+      "schema": "ItineraryItem",
+      "description": "Day-by-day itinerary stops."
+    },
+    "/trips/{tripId}/polls/{pollId}": {
+      "schema": "Poll",
+      "description": "Group voting polls."
+    },
+    "/trips/{tripId}/expenses/{expenseId}": {
+      "schema": "Expense",
+      "description": "Manual shared expenses."
+    },
+    "/trips/{tripId}/settlements/{settlementId}": {
+      "schema": "Settlement",
+      "description": "Recorded reimbursement transfers."
     }
   }
 }

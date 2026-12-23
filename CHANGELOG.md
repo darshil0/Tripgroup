@@ -2,116 +2,64 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [2.0.0] - 2026-12-22
 
-### Documentation
+### Added
 
-- Synced `README.md`, `docs/FIRESTORE_INDEXES.md`, `DESIGN.MD`, and `SKILLS.MD` with the current repository contents and verified test/lint results (`npm test`: 7 passed across 3 files; `npm run lint`: passed).
-- Updated Node.js prerequisites in `README.md` to reflect Vite 8 (`^20.19.0 || >=22.12.0`) and Vitest 5 (`^22.12.0 || ^24.0.0 || >=26.0.0`) engine requirements, and removed the unused Playwright reference.
-- Clarified `README.md` developer commands to include `preview`, `format:check`, and `clean`, and documented that document management stores external URLs rather than binary file uploads.
-- Audited `docs/FIRESTORE_INDEXES.md` against actual queries in `src/App.tsx`, separating the single required `trips` composite index from unused/optional index examples and clarifying that `messages` is a subcollection ordered by a single field.
-- Expanded `DESIGN.MD` with typography tokens and CSS utility classes from `src/index.css`.
-- Corrected `SKILLS.MD` to accurately describe `geminiService.ts` retry/timeout behavior, `CreateTripModal` input wiring, and `APP_CONFIG` values.
-- Documented known current MVP limitations and drift in `README.md` (invite routing/join rules, client-side payment writes, `participants` create rule, browser-side Gemini call, static itinerary/deadline placeholders, missing `participantIds` in `firebase-blueprint.json`, duplicate `VITE_FIREBASE_*` lines in `.env.example`, and placeholder `<title>` in `index.html`).
+- **Full-Stack Server & Gemini Interactions API Proxy (`server.ts`)**: Added an Express server hosting Vite middleware in development and exposing `/api/ai/recommendations` and `/api/ai/itinerary` using `@google/genai` (`^2.4.0`) and `gemini-helium` (`ai.interactions.create`, `store: false`, structured JSON schemas, exponential backoff retries).
+- **Working Invite Flow (`/join/:inviteCode`)**: Added `JoinTripView`, secret invite code generation (`src/lib/security.ts`), minimal `/invites/{inviteCode}` preview docs, and atomic `writeBatch` joining with admin link reset support.
+- **Day-by-Day Itinerary Builder (`ItineraryTab`)**: Added CRUD for trip stops grouped by day, in-trip AI itinerary drafting with one-click save, and `.ics` calendar export (`src/lib/calendar.ts`).
+- **Group Voting Polls (`PollsTab`)**: Added date, destination, and general polls with atomic per-user voting, live percentage bars, close/reopen, and delete controls.
+- **Manual Expense Splitting & Settlements (`ExpensesTab`)**: Added shared expense CRUD with equal splits, live per-member balance calculations, minimal suggested settlement matching (`src/lib/expenses.ts`), and recorded manual settlement history.
+- **Enhanced Tasks (`TasksTab`)**: Added task editing, priority levels (`low`, `medium`, `high`), assignees, due dates, and filter controls (`All`, `Open`, `Done`, `Mine`).
+- **Trip Settings & Live Countdown**: Added `TripSettingsModal` for editing trip name, destination, start/end dates, budget, group limit, status, and invite links, plus dynamic departure countdown (`src/lib/countdown.ts`).
+- **Modular Frontend & UI Primitives**: Split monolithic `App.tsx` into focused components (`ErrorBoundary`, `Modal`, `Toast`, `CreateTripModal`, `TripSettingsModal`, `JoinTripView`, `TripDetail`, and `src/components/trip/*`) while preserving the dark editorial aesthetic.
+- **Unit Tests**: Added `src/lib/planning.test.ts` covering expense splitting, settlements, countdown, `.ics` export, and security helpers; updated `src/services/geminiService.test.ts` for the `/api/ai/*` client.
+
+### Changed & Hardened
+
+- **Firestore Security Rules & Blueprint**: Updated `firebase-blueprint.json` and `firestore.rules` for all 11 collections with strict schema checks, `email_verified` gating on writes, owner-only `/users/{userId}` reads, secret-code invite joins, per-UID poll vote isolation, and `https?://` validation on document links. Enabled `@firebase/eslint-plugin-security-rules` in `eslint.config.js`.
+- **Metadata & Environment**: Updated `metadata.json` (`MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API`), `index.html` title/meta tags, `.env.example`, and `package.json` scripts (`dev` via `tsx server.ts`, `start` via `node server.ts`).
+- **Removed Simulated Payments**: Replaced the old client-side `Pay Now` toggle with the honest manual expense ledger and settlement tracker.
 
 ## [1.6.0] - 2026-05-06
 
 ### Upgraded & Security Hardened
 
-- **Dependency Audit**: Eliminated vulnerability advisories reported at the time across transitive dependencies (`vite`, `esbuild`, `qs`, `@grpc/grpc-js`, `body-parser`, `protobufjs`, `ws`, `nanoid`, etc.).
+- **Dependency Audit**: Eliminated vulnerability advisories reported at the time across transitive dependencies.
 - **Vite & Tooling Upgrades**: Upgraded Vite, ESLint, TypeScript, and devDependencies to compatible stable releases.
-- **Zero Build Warnings**: Fixed Rollup static/dynamic import conflict by moving Firestore transaction helpers to top-level imports, and updated `vite.config.ts` to `import.meta.dirname`.
+- **Zero Build Warnings**: Moved Firestore transaction helpers to top-level imports and updated `vite.config.ts` to `import.meta.dirname`.
 
 ### Added & Improved Features
 
-- **Real-Time Document Management**: Implemented real-time external document link creation, categorized display (`flight`, `hotel`, `excursion`, `general`), and deletion controls adhering to `firestore.rules` and `firebase-blueprint.json`.
-- **Task Deletion**: Added task deletion capabilities for task creators and trip administrators.
-- **AI Model Upgrade**: Updated Gemini integration to `gemini-2.0-flash` with fallback environment variable support.
-- **Automated Test Suite**: Added Vitest unit tests covering `cn()`, `normalizeData()`, and mocked `getTripRecommendations()` (`src/lib/utils.test.ts`, `src/lib/firebase.test.ts`, `src/services/geminiService.test.ts`).
-- **Design Specifications**: Added `DESIGN.MD` and `SKILLS.MD` documentation files.
+- **Real-Time Document Management**: Added categorized external document links (`flight`, `hotel`, `excursion`, `general`) with deletion controls.
+- **Task Deletion**: Added task deletion for task creators and trip administrators.
+- **Automated Test Suite**: Added initial Vitest unit tests (`cn`, `normalizeData`, and mocked Gemini service).
+- **Design Specifications**: Added `DESIGN.MD` and `SKILLS.MD`.
 
 ## [1.5.0] - 2026-05-06
 
 ### Added
 
-- **Zero-Trust Visibility**: Implemented server-side trip filtering using `participantIds` array to ensure users only see missions they are authorized to access.
-- **Concurrency Safety**: Hardened the `joinTrip` transaction logic with atomic check-then-act patterns to prevent duplicate memberships and overselling group capacity.
-- **Server-Side Ordering**: Migrated message history sorting to the Firestore query layer for improved performance and temporal consistency.
-- **Indexing Strategy**: Documented Firestore composite index requirements in `docs/FIRESTORE_INDEXES.md`.
-- **Operational Reliability**: Added proactive date validation for task creation and a "Skip AI" manual entry fallback for the trip creation flow.
-- **Security & Sanitization**: Enhanced prompt injection protection for Gemini recommendations and implemented more restrictive Firestore rules for participant identity verification.
-- **Structured Observability**: Added transaction-level console logging to help diagnose failures in the joining process.
+- Zero-trust `participantIds` trip filtering, transactional joining, server-side message ordering, and `docs/FIRESTORE_INDEXES.md`.
 
 ## [1.4.0] - 2026-05-06
 
 ### Fixed & Hardened
 
-- **Security**: Migrated Gemini API key to standard Vite environment variables (`VITE_GEMINI_API_KEY`) and removed `define` config exposure.
-- **Scalability**: Implemented denormalized `participantCount` on Trip documents to optimize capacity checking and transaction performance.
-- **Data Consistency**: Standardized database creation/updates to use Firestore's `serverTimestamp()` instead of heterogeneous client-side clocks.
-- **Robustness**: Enhanced `normalizeData` with recursive deep-normalization support for nested Firestore documents.
-- **Resilience**: Added retry logic and timeout controller setup for the Gemini recommendation service.
-- **Reliability**: Hardened `AuthContext` with error handling to prevent hanging loading states during Firestore sync failures.
-- **Safety**: Added `isValid` date checks for UI-rendered mission objectives.
-- **Architecture**: Centralized application parameters (budget/group limits, insurance pricing, retry attempts) into `src/constants.ts`.
+- Centralized `src/constants.ts`, standardized `serverTimestamp()`, recursive `normalizeData`, and `AuthContext` error handling.
 
 ## [1.3.0] - 2026-05-06
 
 ### Added
 
-- **Mission Checklist**: New task management system for trip objectives with real-time sync.
-- **Capacity-Aware Joining**: "Join Initiative" functionality using Firestore transactions to enforce `groupSize` limits.
-- **Admin Lock State**: Ability for trip creators to "Finalize Bookings," locking the mission state and preventing new joins.
-- **Standardized Data Layer**: Added `normalizeData` utility to cross-convert Firestore Timestamps and epoch numbers.
-- **Centralized Error Handling**: Standardized Firestore error shapes for better debugging and UI feedback.
-- **Environment Variable Secrets**: Added support for Firebase configuration via `VITE_FIREBASE_*` environment variables.
-
-### Improved
-
-- **AI Resilience**: Updated Gemini integration with `gemini-flash-latest` alias (later changed to `gemini-2.0-flash` in 1.6.0), 15s timeout setup, and input sanitization.
-- **Security Hardening**: Enforced strict integer bounds on `groupSize` (1-50) and immutable field protection in Firestore rules.
-- **UI Consistency**: Enhanced trip headers with capacity status and synchronized date formatting across views.
+- Mission checklist, capacity checks, admin finalize state, `normalizeData`, and centralized Firestore error formatting.
 
 ## [1.2.0] - 2026-05-06
 
 ### Added
 
-- "View Policy Details" link to Insurance Upsell Modal and Banners.
-- Editorial-grade UI design system (visible grids, atmosphere backgrounds, micro-labels).
-- Toast notification system for success and error states.
-- Staggered entrance animations for Dashboard and Chat.
-- Lazy initialization for Gemini AI service.
-
-### Fixed
-
-- Fixed duplicate `vite` dependency in `package.json`.
-- Fixed message synchronization logic using Firestore `serverTimestamp`.
-- Improved typesafety across the application.
-- Optimized Firestore queries for message threads.
-- Replaced `alert` and `window.location` with modern equivalents.
-
-## [1.1.0] - 2026-05-06
-
-### Added
-
-- **Trip Insurance Upsell**: Integrated a "Protection" flow allowing users to opt for trip insurance during the payment phase.
-- **Participant Insurance Staking**: Firestore schema updated to track insurance status per participant.
-
-## [0.9.0] - 2026-05-06
-
-### Added
-
-- **Gemini AI Integration**: Implemented `geminiService` to provide smart destination recommendations during trip creation.
-- **Real-time Coordination**: Added trip-specific group chat functionality.
-- **Document Management**: UI for sharing and viewing trip document links like boarding passes.
-
-## [0.8.0] - 2026-05-06
-
-### Added
-
-- **Firebase Infrastructure**: Provisioned Firestore and Auth.
-- **Core UI**: Implemented Dashboard, Trip Discovery, and detailed Trip view with motion animations.
-- **Security Rules**: Deployed hardened Firestore rules following ABAC principles.
+- Editorial dark design system, toast notifications, motion animations, and insurance policy link.
 
 ## [0.5.0] - 2026-05-06
 

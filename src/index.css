@@ -1,9 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Playfair+Display:ital,wght@0,600;0,700;0,900;1,600;1,700&family=JetBrains+Mono:wght@400;500&display=swap');
 @import 'tailwindcss';
 
 @theme {
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-serif: 'Playfair Display', serif;
+  --font-serif: 'Playfair Display', Georgia, serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
   --color-brand: #ff6321;
@@ -12,34 +12,49 @@
 @layer base {
   body {
     @apply bg-[#050505] text-white font-sans antialiased;
+    color-scheme: dark;
+  }
+
+  button:not(:disabled),
+  a[href] {
+    @apply cursor-pointer;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand;
   }
 }
 
 .glass-card {
-  @apply bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl transition-all duration-300;
+  @apply bg-white/[0.04] border border-white/10 rounded-2xl transition-colors duration-200;
 }
 
 .text-gradient {
-  @apply bg-clip-text text-transparent bg-linear-to-r from-white via-white to-white/20;
+  @apply bg-clip-text text-transparent bg-linear-to-r from-white via-white to-white/40;
 }
 
 .atmosphere {
   background:
-    radial-gradient(circle at 50% 0%, rgba(255, 99, 33, 0.15) 0%, transparent 50%),
+    radial-gradient(circle at 50% 0%, rgba(255, 99, 33, 0.14) 0%, transparent 55%),
     radial-gradient(circle at 0% 100%, rgba(255, 99, 33, 0.05) 0%, transparent 50%),
-    radial-gradient(circle at 100% 100%, rgba(33, 150, 243, 0.05) 0%, transparent 50%);
+    radial-gradient(circle at 100% 100%, rgba(56, 189, 248, 0.04) 0%, transparent 50%);
   @apply pointer-events-none;
 }
 
 .border-grid {
-  background-size: 40px 40px;
+  background-size: 48px 48px;
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
 }
 
 .custom-scrollbar::-webkit-scrollbar {
-  width: 4px;
+  width: 5px;
+  height: 5px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-track {
@@ -47,15 +62,30 @@
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  @apply bg-white/10 rounded-full hover:bg-white/20 transition-colors;
+  @apply bg-white/15 rounded-full hover:bg-white/25 transition-colors;
 }
 
 .editorial-title {
-  @apply font-serif italic tracking-tighter leading-[0.85];
+  @apply font-serif italic tracking-tight leading-[1.05];
+  text-wrap: balance;
 }
 
 .micro-label {
-  @apply font-mono text-[10px] uppercase tracking-[0.4em] text-white/40;
+  @apply font-mono text-[11px] tracking-[0.06em] text-white/50;
+}
+
+.field-label {
+  @apply block text-xs font-medium text-white/60 mb-1.5;
+}
+
+.field-input {
+  @apply w-full bg-white/[0.04] border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder:text-white/30 outline-none focus:border-brand focus:bg-white/[0.06] transition-colors;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float {
+    animation: none !important;
+  }
 }
 
 @keyframes float {
@@ -63,7 +93,7 @@
     transform: translateY(0px);
   }
   50% {
-    transform: translateY(-10px);
+    transform: translateY(-8px);
   }
   100% {
     transform: translateY(0px);
