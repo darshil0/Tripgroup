@@ -7,6 +7,7 @@ import {
   BarChart3,
   Calendar,
   CalendarDays,
+  Download,
   FileText,
   ListChecks,
   Loader2,
@@ -56,6 +57,7 @@ import type {
   TripDocument,
 } from '../types';
 import { TripSettingsModal } from './TripSettingsModal';
+import { ExportTripModal } from './ExportTripModal';
 import { ItineraryTab } from './trip/ItineraryTab';
 import { BookingsTab } from './trip/BookingsTab';
 import { PackingTab } from './trip/PackingTab';
@@ -131,6 +133,7 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
   const [trip, setTrip] = useState<Trip>(initialTrip);
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isExportOpen, setIsExportOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   const [participants, setParticipants] = useState<Participant[]>([]);
@@ -682,7 +685,15 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
               All trips
             </button>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsExportOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-white/15 text-sm text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap"
+              >
+                <Download className="w-4 h-4" />
+                Export
+              </button>
               <button
                 onClick={copyInviteLink}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-white/15 text-sm text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap"
@@ -1198,6 +1209,25 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
           <TripSettingsModal
             trip={trip}
             onClose={() => setIsSettingsOpen(false)}
+            onNotify={notify}
+          />
+        )}
+        {isExportOpen && (
+          <ExportTripModal
+            bundle={{
+              trip,
+              participants,
+              itinerary,
+              bookings,
+              packing,
+              polls,
+              expenses,
+              settlements,
+              tasks,
+              documents,
+              aiSummary: summary,
+            }}
+            onClose={() => setIsExportOpen(false)}
             onNotify={notify}
           />
         )}

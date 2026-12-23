@@ -7,6 +7,7 @@ import {
 } from './expenses';
 import { getTripCountdown } from './countdown';
 import { buildTripIcs } from './calendar';
+import { buildTripSummaryCsv } from './exportTrip';
 import { generateInviteCode, getInitials, sanitizeHttpUrl } from './security';
 import {
   ParticipantRole,
@@ -278,5 +279,136 @@ describe('security helpers', () => {
     expect(code).toMatch(/^[A-Za-z0-9]{20}$/);
     expect(getInitials('Alex Rivera')).toBe('AR');
     expect(getInitials('')).toBe('T');
+  });
+});
+
+describe('trip summary export helper', () => {
+  it('builds unified CSV covering summary, itinerary, bookings, expenses, tasks, packing, and AI recap', () => {
+    const trip: Trip = {
+      id: 't-export',
+      name: 'Lisbon Escape',
+      destination: 'Lisbon, Portugal',
+      startDate: '2026-07-10',
+      endDate: '2026-07-14',
+      budget: 900,
+      groupSize: 4,
+      participantCount: 2,
+      participantIds: ['u1', 'u2'],
+      inviteCode: 'abc123def456',
+      status: TripStatus.PLANNING,
+      adminId: 'u1',
+      createdAt: 1,
+      updatedAt: 1,
+    };
+
+    const csv = buildTripSummaryCsv({
+      trip,
+      participants: sampleParticipants.slice(0, 2),
+      itinerary: [
+        {
+          id: 'i1',
+          dayNumber: 1,
+          time: '10:00',
+          title: 'Alfama Walk',
+          location: 'Alfama',
+          category: 'activity',
+          costEstimate: 20,
+          createdBy: 'u1',
+          createdAt: 1,
+        },
+      ],
+      bookings: [
+        {
+          id: 'b1',
+          type: 'flight',
+          title: 'TP 204 EWR -> LIS',
+          provider: 'TAP Air',
+          confirmationCode: 'ZX94KL',
+          cost: 650,
+          createdBy: 'u1',
+          createdAt: 1,
+        },
+      ],
+      packing: [
+        {
+          id: 'p1',
+          name: 'Adapter',
+          category: 'electronics',
+          quantity: 1,
+          packed: true,
+          createdBy: 'u1',
+          createdAt: 1,
+        },
+      ],
+      polls: [
+        {
+          id: 'poll1',
+          question: 'Best dinner night?',
+          type: 'date',
+          options: [
+            { id: 'o1', label: 'Friday' },
+            { id: 'o2', label: 'Saturday' },
+          ],
+          votes: { u1: 'o1' },
+          closed: false,
+          createdBy: 'u1',
+          createdAt: 1,
+        },
+      ],
+      expenses: [
+        {
+          id: 'e1',
+          title: '=Hotel deposit',
+          amount: 400,
+          category: 'lodging',
+          paidById: 'u1',
+          paidByName: 'Alex Rivera',
+          splitWithIds: ['u1', 'u2'],
+          splitType: 'equal',
+          date: '2026-07-01',
+          createdBy: 'u1',
+          createdAt: 1,
+        },
+      ],
+      settlements: [],
+      tasks: [
+        {
+          id: 'task1',
+          title: 'Book airport transfer',
+          completed: false,
+          priority: 'high',
+          createdBy: 'u1',
+          createdAt: 1,
+        },
+      ],
+      documents: [
+        {
+          id: 'd1',
+          name: 'Flight PDF',
+          url: 'https://example.com/flight.pdf',
+          type: 'flight',
+          uploadedById: 'u1',
+          createdAt: 1,
+        },
+      ],
+      aiSummary: {
+        headline: 'On track for Lisbon',
+        overview: 'Great momentum across bookings and itinerary.',
+        highlights: ['Alfama Walk'],
+        reminders: ['Book airport transfer'],
+        budgetNote: 'Spending is comfortably under target.',
+      },
+    });
+
+    expect(csv).toContain('Trip Summary,Lisbon Escape');
+    expect(csv).toContain('AI Recap,On track for Lisbon');
+    expect(csv).toContain('Itinerary,Alfama Walk');
+    expect(csv).toContain('Conf: ZX94KL');
+    expect(csv).toContain("Expense,'=Hotel deposit");
+    expect(csv).toContain('Packing,Adapter');
+    expect(csv).toContain('Task,Book airport transfer');
+    expect(csv).toContain('Poll,Best dinner night?');
+    expect(csv).toContain('Document,Flight PDF');
+    expect(csv).toContain('Settlement (Suggested)');
   });
 });
