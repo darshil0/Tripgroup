@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.0.1] - 2026-12-22
+
+### Security & Hardening
+
+- **Authenticated AI Routes & Rate Limiting (`serverAuth.ts`, `server.ts`, `src/services/geminiService.ts`)**: Added RS256 Firebase ID token verification against cached Google public certificates (`aud`, `iss`, `sub`, `exp`, `iat`, `auth_time`) and per-user rate limiting (20 requests/minute) on `/api/ai/recommendations` and `/api/ai/itinerary`. Updated client calls to send `Authorization: Bearer <idToken>` and fail cleanly when signed out.
+- **Hardened Firestore Rules (`firestore.rules`)**: Verified `invites/{code}.active == true` on trip joins, `trips/{tripId}.inviteCode == inviteCode` on invite count increments, `groupSize >= participantCount` and consistent member counts on admin/join updates, removed owner `status` edits on `participants/{userId}`, and validated poll vote values as non-empty strings (max 40 characters).
+- **Dependency Overrides (`package.json`)**: Added same-major overrides for `proxy-addr`, `body-parser`, `ws`, `protobufjs`, `browserslist`, `baseline-browser-mapping`, `source-map-js`, `@grpc/grpc-js`, `websocket-driver`, `@babel/core`, and `@babel/core>semver`. `bun audit` now reports 0 vulnerabilities across 499 packages.
+
+### Fixed
+
+- **Existing Members on Invite Links (`src/components/JoinTripView.tsx`)**: Current trip members opening a reset, full, or closed invite link now see an **Open trip** button instead of a disabled join action.
+- **Concurrent Poll Voting (`src/components/trip/PollsTab.tsx`)**: Switched from full-map replacement to atomic field-path updates (`votes.<uid>`) and validated the selected option exists.
+- **Async Listener Recovery (`src/App.tsx`, `src/components/TripDetail.tsx`)**: Caught `onSnapshot` errors into component state with inline recovery banners and reload actions rather than throwing uncaught inside async callbacks.
+- **Sign-In Error Handling (`src/App.tsx`, `src/components/JoinTripView.tsx`)**: Handled rejected Google sign-in popup promises gracefully and surfaced `authError` on the invite screen.
+- **Validation & Edge Cases**: Validated expense and trip dates (`isValid(parseISO(...))`), guarded empty participant lists in `ExpensesTab`, clamped finite budgets in `CreateTripModal`, validated settlement inputs, preserved `$0` cost estimates when editing itinerary items, reset AI modal state from the empty-state button, handled missing legacy invite docs and cancelled trips in `TripSettingsModal`, added JSON `404` handling for unknown `/api/*` paths, wrapped AI `JSON.parse` with clean `502` responses, and added loading/unavailable screens for direct `/trips/:tripId` routes.
+- **Formatting & Tests**: Added `.aistudio` to `.prettierignore`, formatted all repository files, added `serverAuth.test.ts`, expanded `src/services/geminiService.test.ts` (5 test files, 20 tests passing), and documented findings and verification traces in `walkthrough.md`.
+
 ## [2.0.0] - 2026-12-22
 
 ### Added

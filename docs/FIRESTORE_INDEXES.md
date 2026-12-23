@@ -4,11 +4,11 @@ This document tracks Firestore index requirements against the actual queries in 
 
 ## Required by Current Queries
 
-Only **one** composite index is required for the queries currently implemented in `src/App.tsx`:
+Only **one** composite index is required for the queries currently implemented in `src/`:
 
-| Collection | Properties to Index                                         | Query Scope | Used By                               |
-| :--------- | :---------------------------------------------------------- | :---------- | :------------------------------------ |
-| `trips`    | `participantIds` (Array Contains), `createdAt` (Descending) | Collection  | `Dashboard` (`src/App.tsx`, line 183) |
+| Collection | Properties to Index                                         | Query Scope | Used By                     |
+| :--------- | :---------------------------------------------------------- | :---------- | :-------------------------- |
+| `trips`    | `participantIds` (Array Contains), `createdAt` (Descending) | Collection  | `Dashboard` (`src/App.tsx`) |
 
 Query:
 
@@ -16,18 +16,26 @@ Query:
 query(
   collection(db, 'trips'),
   where('participantIds', 'array-contains', user.uid),
-  orderBy('createdAt', 'desc')
+  orderBy('createdAt', 'desc'),
+  limit(50)
 );
 ```
 
 ## Queries Covered by Automatic Single-Field Indexes
 
-The remaining Firestore listeners in `src/App.tsx` do not require composite indexes:
+The remaining Firestore listeners in `src/components/TripDetail.tsx` and document lookups in `src/components/JoinTripView.tsx` / `src/components/TripSettingsModal.tsx` do not require composite indexes:
 
-- `trips/{tripId}/participants` — unfiltered collection read (no `where` or `orderBy`).
-- `trips/{tripId}/messages` — subcollection read ordered solely by `createdAt` ascending (automatic single-field index).
-- `trips/{tripId}/tasks` — unfiltered collection read, sorted client-side by `createdAt`.
-- `trips/{tripId}/documents` — unfiltered collection read, sorted client-side by `createdAt`.
+- `users/{userId}` — direct document lookup (`getDoc`).
+- `invites/{inviteCode}` — direct document lookup (`getDoc`; `list` disabled).
+- `trips/{tripId}` — direct document listener (`onSnapshot`).
+- `trips/{tripId}/participants` — unfiltered collection read (`limit(50)`).
+- `trips/{tripId}/itinerary` — unfiltered collection read (`limit(200)`), grouped and sorted client-side.
+- `trips/{tripId}/polls` — unfiltered collection read (`limit(50)`), sorted client-side by `createdAt`.
+- `trips/{tripId}/expenses` — unfiltered collection read (`limit(200)`), sorted client-side by `date`.
+- `trips/{tripId}/settlements` — unfiltered collection read (`limit(200)`), sorted client-side by `createdAt`.
+- `trips/{tripId}/tasks` — unfiltered collection read (`limit(200)`), sorted client-side by completion, priority, and `createdAt`.
+- `trips/{tripId}/messages` — subcollection read ordered solely by `createdAt` ascending (`limit(200)`, automatic single-field index).
+- `trips/{tripId}/documents` — unfiltered collection read (`limit(100)`), sorted client-side by `createdAt`.
 
 ## Unused / Optional Future Indexes
 

@@ -1,7 +1,7 @@
 ---
 title: Tripgroup Design System
 description: Design system tokens, typography, and component patterns implemented in Tripgroup.
-version: 1.1.0
+version: 2.0.1
 owner: Design & Engineering
 tags:
   - design-system
@@ -12,50 +12,53 @@ tags:
 
 # Tripgroup Design System
 
-Tripgroup uses a dark editorial aesthetic with high-contrast serif headlines, monospaced micro-labels, translucent glass containers, subtle grid overlays, and vibrant orange-terracotta accents. Design tokens and utility classes are defined in `src/index.css`.
+Tripgroup uses a dark editorial aesthetic with high-contrast serif headlines, monospaced metadata labels, translucent glass containers, subtle hairline grid overlays, and warm orange-terracotta accents. Design tokens and utility classes are defined in `src/index.css`.
 
 ## Design Principles
 
-1. **Editorial Contrast**: Large italic serif titles (`Playfair Display`) paired with wide-tracked uppercase monospaced labels (`JetBrains Mono`) and clean `Inter` body text.
-2. **Layered Dark Surfaces**: Translucent glass cards (`glass-card`) floating over a `#050505` canvas with atmospheric radial gradients and a 40px grid pattern.
-3. **Expressive Motion**: Smooth mount/exit transitions, hover elevation, and floating empty-state icons powered by `motion/react`.
+1. **Editorial Contrast**: Italic serif display titles (`Playfair Display`) paired with tabular monospaced metadata (`JetBrains Mono`) and clean `Inter` body copy.
+2. **Layered Dark Surfaces**: Translucent glass cards (`glass-card`) floating over a `#050505` canvas with atmospheric radial gradients and a 48px hairline grid pattern.
+3. **Accessible & Expressive Motion**: Clear `focus-visible` orange outlines on interactive controls, `prefers-reduced-motion` safeguards for floating animations, and smooth transitions powered by `motion/react`.
 
 ## Color Palette
 
-| Token            | Value                          | Source in `src/index.css` / `src/App.tsx` |
-| :--------------- | :----------------------------- | :---------------------------------------- |
-| Brand Primary    | `#FF6321`                      | `--color-brand`                           |
-| Background       | `#050505`                      | `body` (`bg-[#050505]`)                   |
-| Surface Card     | `rgba(255, 255, 255, 0.05)`    | `.glass-card` (`bg-white/5`)              |
-| Border           | `rgba(255, 255, 255, 0.1)`     | `.glass-card` (`border-white/10`)         |
-| Text Main        | `#FFFFFF`                      | `body` (`text-white`)                     |
-| Text Muted       | `rgba(255, 255, 255, 0.4–0.5)` | `text-white/40`, `text-white/50`          |
-| Atmosphere Glow  | `rgba(255, 99, 33, 0.15)`      | `.atmosphere` radial gradient             |
-| Secondary Accent | `rgba(33, 150, 243, 0.05)`     | `.atmosphere` bottom-right glow           |
+| Token            | Value                          | Source in `src/index.css`         |
+| :--------------- | :----------------------------- | :-------------------------------- |
+| Brand Primary    | `#FF6321`                      | `--color-brand`                   |
+| Background       | `#050505`                      | `body` (`bg-[#050505]`)           |
+| Surface Card     | `rgba(255, 255, 255, 0.04)`    | `.glass-card` (`bg-white/[0.04]`) |
+| Border           | `rgba(255, 255, 255, 0.10)`    | `.glass-card` (`border-white/10`) |
+| Text Main        | `#FFFFFF`                      | `body` (`text-white`)             |
+| Text Muted       | `rgba(255, 255, 255, 0.4–0.6)` | `text-white/40`, `text-white/60`  |
+| Atmosphere Glow  | `rgba(255, 99, 33, 0.14)`      | `.atmosphere` radial gradient     |
+| Secondary Accent | `rgba(56, 189, 248, 0.04)`     | `.atmosphere` bottom-right glow   |
 
 ## Typography
 
 Loaded from Google Fonts in `src/index.css`:
 
 - **Sans (`--font-sans`)**: `Inter` (weights 300, 400, 500, 600) — body copy and controls.
-- **Serif (`--font-serif`)**: `Playfair Display` (weights 700, 900, italic 700) — editorial display titles.
-- **Mono (`--font-mono`)**: `JetBrains Mono` (weights 400, 500) — micro-labels, metadata, timestamps, and prices.
+- **Serif (`--font-serif`)**: `Playfair Display` (weights 600, 700, 900, italic 600/700) — editorial display titles.
+- **Mono (`--font-mono`)**: `JetBrains Mono` (weights 400, 500) — metadata, countdowns, dates, timestamps, and tabular amounts.
 
 ## CSS Utility Classes (`src/index.css`)
 
-- `.glass-card`: Translucent `bg-white/5` container with `backdrop-blur-md`, `border-white/10`, `rounded-2xl`, and transition rules.
+- `.glass-card`: `bg-white/[0.04] border border-white/10 rounded-2xl transition-colors duration-200`.
 - `.text-gradient`: White-to-faded-white horizontal gradient clipped to text.
-- `.atmosphere`: Multi-point radial gradient backdrop (`pointer-events-none`) using brand orange and subtle blue highlights.
-- `.border-grid`: Subtle 40px × 40px hairline grid background.
-- `.editorial-title`: `font-serif italic tracking-tighter leading-[0.85]`.
-- `.micro-label`: `font-mono text-[10px] uppercase tracking-[0.4em] text-white/40`.
-- `.custom-scrollbar`: Thin (4px) dark-theme WebKit scrollbar styling.
-- `.animate-float`: Gentle 6s vertical floating keyframe animation.
+- `.atmosphere`: Multi-point radial gradient backdrop (`pointer-events-none`) using brand orange and subtle sky-blue highlights.
+- `.border-grid`: Subtle `48px × 48px` hairline grid background.
+- `.editorial-title`: `font-serif italic tracking-tight leading-[1.05]` with `text-wrap: balance`.
+- `.micro-label`: `font-mono text-[11px] tracking-[0.06em] text-white/50`.
+- `.field-label`: `block text-xs font-medium text-white/60 mb-1.5`.
+- `.field-input`: Dark translucent form input/select/textarea with `focus:border-brand` styling.
+- `.custom-scrollbar`: Thin (`5px`) dark-theme WebKit scrollbar styling.
+- `.animate-float`: Gentle `6s` vertical floating keyframe animation (disabled under `prefers-reduced-motion: reduce`).
 
-## Components (currently inline in `src/App.tsx`)
+## Modular Components (`src/components/`)
 
-- **Landing**: Full-viewport hero with atmospheric backdrop, display wordmark, and Google sign-in button.
-- **Dashboard**: Greeting header, circular action buttons (create trip, logout), responsive 1–3 column grid of trip `glass-card` items, and empty state.
-- **TripDetail**: Editorial header banner with invite/finalize actions, tabbed navigation (`Overview`, `Coordination`, `Documents`), mission checklist, stat cards, insurance banner, progress bar, static itinerary preview, participant list, chat panel, and document link cards.
-- **Modals**: Centered dark blurred overlays (`bg-black/60` or `bg-black/80` with `backdrop-blur-xl` / `backdrop-blur-md`) for trip creation, insurance upsell, new task, and new document link.
-- **Toast**: Fixed bottom-center pill (`rounded-full`) with info/success/error variants that auto-dismiss after 3 seconds.
+- **Landing (`src/App.tsx`)**: Full-viewport hero with atmospheric backdrop, display wordmark, inline auth error messaging, and Google sign-in button.
+- **Dashboard (`src/App.tsx`)**: Top header bar with trip creation and sign-out actions, responsive 1–3 column grid of trip `glass-card` items, live countdowns, inline listener error recovery, and dedicated loading/unavailable states for direct `/trips/:tripId` URLs.
+- **JoinTripView (`src/components/JoinTripView.tsx`)**: Focused invite preview card for `/join/:inviteCode` showing trip metadata, existing-member detection (**Open trip**), auth errors, and atomic join button.
+- **TripDetail (`src/components/TripDetail.tsx`)**: Editorial header banner with countdown card, copy-invite and settings actions, inline listener error banner, and sticky 7-tab navigation (`Overview`, `Itinerary`, `Polls`, `Expenses`, `Tasks`, `Chat`, `Docs`).
+- **Trip Feature Tabs (`src/components/trip/`)**: `ItineraryTab` (day-by-day schedule, AI draft modal, `.ics` export), `PollsTab` (voting cards with animated bar fills), `ExpensesTab` (KPI summary strip, ledger, member balances, suggested settlements), `TasksTab` (filterable checklist with priority and assignees), `ChatTab` (real-time thread), and `DocumentsTab` (categorized `http(s)` links).
+- **Modals & Primitives**: `Modal`, `CreateTripModal`, `TripSettingsModal` (including cancelled-trip read-only notice and invite rotation), `Toast` (fixed bottom-center notifications), and `ErrorBoundary`.
