@@ -1,14 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { format, isValid, parseISO } from 'date-fns';
 import { ArrowRight, CheckCircle2, Loader2, Pencil, Plus, Receipt, Trash2 } from 'lucide-react';
-import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  serverTimestamp,
-  updateDoc,
-} from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { useAuth } from '../AuthContext';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import {
@@ -73,12 +66,14 @@ export function ExpensesTab({
 
   const openCreate = () => {
     setEditing(null);
+    const defaultSplitIds =
+      participants.length > 0 ? participants.map((p) => p.userId) : user ? [user.uid] : [];
     setForm({
       title: '',
       amount: '',
       category: 'food',
       paidById: user?.uid || participants[0]?.userId || '',
-      splitWithIds: participants.map((p) => p.userId),
+      splitWithIds: defaultSplitIds,
       date: todayStr,
       notes: '',
     });
@@ -122,6 +117,10 @@ export function ExpensesTab({
     }
     if (form.splitWithIds.length === 0) {
       onNotify('Select at least one person to split with', 'error');
+      return;
+    }
+    if (form.date && !isValid(parseISO(form.date))) {
+      onNotify('Enter a valid expense date', 'error');
       return;
     }
 
@@ -180,6 +179,14 @@ export function ExpensesTab({
 
   const handleRecordSettlement = async (transfer: SuggestedSettlement) => {
     if (!user) return;
+    if (
+      transfer.fromUserId === transfer.toUserId ||
+      !Number.isFinite(transfer.amount) ||
+      transfer.amount <= 0
+    ) {
+      onNotify('Invalid settlement entry', 'error');
+      return;
+    }
     try {
       await addDoc(collection(db, 'trips', trip.id, 'settlements'), {
         fromUserId: transfer.fromUserId,
@@ -260,9 +267,7 @@ export function ExpensesTab({
           <p className="text-2xl font-mono tabular-nums text-white">
             {formatCurrency(Math.max(0, groupBudget - totalSpent))}
           </p>
-          <p className="text-xs text-white/40 mt-1">
-            of {formatCurrency(groupBudget)} est. total
-          </p>
+          <p className="text-xs text-white/40 mt-1">of {formatCurrency(groupBudget)} est. total</p>
         </div>
       </div>
 
@@ -389,7 +394,10 @@ export function ExpensesTab({
             <h4 className="font-serif text-xl italic">Member balances</h4>
             <div className="divide-y divide-white/[0.06]">
               {balances.map((b) => (
-                <div key={b.userId} className="py-3 flex items-center justify-between gap-3 text-sm">
+                <div
+                  key={b.userId}
+                  className="py-3 flex items-center justify-between gap-3 text-sm"
+                >
                   <div className="min-w-0">
                     <p className="text-white truncate">{b.displayName}</p>
                     <p className="text-xs text-white/40 font-mono tabular-nums">

@@ -1,3 +1,5 @@
+import { auth } from '../lib/firebase';
+
 export interface Recommendation {
   destination: string;
   description: string;
@@ -29,13 +31,22 @@ async function fetchJsonWithTimeout<T>(
   body: Record<string, unknown>,
   timeoutMs = 25000
 ): Promise<T> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Please sign in to use AI planning features.');
+  }
+
+  const idToken = await currentUser.getIdToken();
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
       body: JSON.stringify(body),
       signal: controller.signal,
     });

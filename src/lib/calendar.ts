@@ -38,7 +38,8 @@ export function buildTripIcs(trip: Trip, items: ItineraryItem[]): string {
 
   if (hasStart) {
     const parsedEnd = trip.endDate ? parseISO(trip.endDate) : null;
-    const endInclusive = parsedEnd && isValid(parsedEnd) && parsedEnd >= parsedStart ? parsedEnd : parsedStart;
+    const endInclusive =
+      parsedEnd && isValid(parsedEnd) && parsedEnd >= parsedStart ? parsedEnd : parsedStart;
     const dtEndExclusive = addDays(endInclusive, 1);
 
     lines.push(
@@ -92,7 +93,11 @@ export function downloadTripIcs(trip: Trip, items: ItineraryItem[]): boolean {
   const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
-  const safeName = trip.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'trip';
+  const safeName =
+    trip.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'trip';
   anchor.href = url;
   anchor.download = `${safeName}.ics`;
   document.body.appendChild(anchor);

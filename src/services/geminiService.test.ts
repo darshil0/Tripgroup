@@ -1,4 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+const { mockGetIdToken, mockAuthState } = vi.hoisted(() => {
+  const getIdToken = vi.fn<() => Promise<string>>();
+  return {
+    mockGetIdToken: getIdToken,
+    mockAuthState: {
+      currentUser: { getIdToken } as { getIdToken: () => Promise<string> } | null,
+    },
+  };
+});
+
+vi.mock('../lib/firebase', () => ({
+  auth: mockAuthState,
+}));
+
 import { getTripRecommendations, getSuggestedItinerary } from './geminiService';
 
 describe('geminiService API client', () => {
@@ -6,13 +21,15 @@ describe('geminiService API client', () => {
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    mockGetIdToken.mockResolvedValue('test-id-token');
+    mockAuthState.currentUser = { getIdToken: mockGetIdToken };
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
   });
 
-  it('fetches trip recommendations from /api/ai/recommendations', async () => {
+  it('fetches trip recommendations with bearer auth header', async () => {
     globalThis.fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -32,7 +49,13 @@ describe('geminiService API client', () => {
     expect(results[0].destination).toBe('Lisbon, Portugal');
     expect(globalThis.fetch).toHaveBeenCalledWith(
       '/api/ai/recommendations',
-      expect.objectContaining({ method: 'POST' })
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer test-id-token',
+          'Content-Type': 'application/json',
+        }),
+      })
     );
   });
 
@@ -64,8 +87,23 @@ describe('geminiService API client', () => {
     expect(items[0].category).toBe('activity');
     expect(globalThis.fetch).toHaveBeenCalledWith(
       '/api/ai/itinerary',
-      expect.objectContaining({ method: 'POST' })
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer test-id-token',
+        }),
+      })
     );
+  });
+
+  it('rejects before calling fetch when user is signed out', async () => {
+    mockAuthState.currentUser = null;
+    globalThis.fetch = vi.fn();
+
+    await expect(getTripRecommendations(4, 500, 'beach')).rejects.toThrow(
+      'Please sign in to use AI planning features.'
+    );
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it('propagates server errors cleanly', async () => {

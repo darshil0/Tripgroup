@@ -1,13 +1,6 @@
 import React, { useState } from 'react';
 import { BarChart3, Check, Loader2, Lock, Plus, Trash2, Unlock } from 'lucide-react';
-import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  serverTimestamp,
-  updateDoc,
-} from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { useAuth } from '../AuthContext';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import type { Poll, PollType, Trip } from '../../types';
@@ -85,10 +78,10 @@ export function PollsTab({
 
   const handleVote = async (poll: Poll, optionId: string) => {
     if (!user || poll.closed) return;
+    if (!poll.options.some((opt) => opt.id === optionId)) return;
     try {
       const pollRef = doc(db, 'trips', trip.id, 'polls', poll.id);
-      const nextVotes = { ...(poll.votes || {}), [user.uid]: optionId };
-      await updateDoc(pollRef, { votes: nextVotes });
+      await updateDoc(pollRef, { [`votes.${user.uid}`]: optionId });
     } catch (err) {
       try {
         handleFirestoreError(err, OperationType.UPDATE, `trips/${trip.id}/polls/${poll.id}`);
@@ -184,7 +177,11 @@ export function PollsTab({
                         aria-label={poll.closed ? 'Reopen poll' : 'Close poll'}
                         className="p-2 text-white/40 hover:text-white transition-colors"
                       >
-                        {poll.closed ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                        {poll.closed ? (
+                          <Unlock className="w-4 h-4" />
+                        ) : (
+                          <Lock className="w-4 h-4" />
+                        )}
                       </button>
                       <button
                         onClick={() => handleDelete(poll.id)}

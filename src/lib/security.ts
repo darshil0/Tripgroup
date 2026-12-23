@@ -40,10 +40,6 @@ export function generateInviteCode(length = 20): string {
  */
 export function getInitials(name: string | null | undefined): string {
   if (!name || !name.trim()) return 'T';
-  const parts = name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2);
+  const parts = name.trim().split(/\s+/).filter(Boolean).slice(0, 2);
   return parts.map((p) => p[0].toUpperCase()).join('') || 'T';
 }

@@ -5,16 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  Calendar,
-  ChevronRight,
-  Compass,
-  LogOut,
-  MapPin,
-  Plus,
-  Share2,
-  Users,
-} from 'lucide-react';
+import { Calendar, ChevronRight, Compass, LogOut, MapPin, Plus, Share2, Users } from 'lucide-react';
 import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { format, isValid, parseISO } from 'date-fns';
 import { AuthProvider, useAuth } from './components/AuthContext';
@@ -94,7 +85,7 @@ function Landing() {
         )}
 
         <button
-          onClick={() => signIn()}
+          onClick={() => signIn().catch(() => {})}
           className="inline-flex items-center gap-2 px-8 py-3.5 rounded-full bg-white text-black text-sm font-medium hover:bg-brand hover:text-white transition-colors"
         >
           Sign in with Google
@@ -115,12 +106,14 @@ function Dashboard({
   const { user, authReady, logout } = useAuth();
   const [trips, setTrips] = useState<Trip[]>([]);
   const [loadingTrips, setLoadingTrips] = useState(true);
+  const [tripsError, setTripsError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
   useEffect(() => {
     if (!authReady || !user?.uid) return;
 
+    setTripsError(null);
     const q = query(
       collection(db, 'trips'),
       where('participantIds', 'array-contains', user.uid),
@@ -133,11 +126,16 @@ function Dashboard({
       (snapshot) => {
         const fetched = snapshot.docs.map((d) => normalizeData<Trip>({ id: d.id, ...d.data() }));
         setTrips(fetched);
+        setTripsError(null);
         setLoadingTrips(false);
       },
       (error) => {
         setLoadingTrips(false);
-        handleFirestoreError(error, OperationType.LIST, 'trips');
+        try {
+          handleFirestoreError(error, OperationType.LIST, 'trips');
+        } catch {
+          setTripsError('We could not load your trips right now. Please refresh or try again.');
+        }
       }
     );
 
@@ -159,8 +157,32 @@ function Dashboard({
     }
   };
 
+  if (initialTripId && loadingTrips && !tripsError) {
+    return <LoadingScreen />;
+  }
+
   if (selectedTrip) {
     return <TripDetail trip={selectedTrip} onBack={() => onSelectTrip(null)} />;
+  }
+
+  if (initialTripId && !loadingTrips && !tripsError && !selectedTrip) {
+    return (
+      <div className="min-h-screen bg-[#050505] border-grid flex items-center justify-center px-6">
+        <div className="glass-card max-w-md w-full p-8 text-center space-y-4">
+          <Compass className="w-8 h-8 text-brand mx-auto" />
+          <h1 className="font-serif text-3xl italic">Trip unavailable</h1>
+          <p className="text-sm text-white/55">
+            This trip does not exist or you are not currently a member of it.
+          </p>
+          <button
+            onClick={() => onSelectTrip(null)}
+            className="inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-brand text-white text-sm font-medium hover:bg-brand/90 transition-colors"
+          >
+            Back to dashboard
+          </button>
+        </div>
+      </div>
+    );
   }
 
   const firstName = user?.displayName?.split(' ')[0] || 'Traveler';
@@ -168,7 +190,9 @@ function Dashboard({
   return (
     <div className="min-h-screen bg-[#050505] border-grid">
       <AnimatePresence>
-        {toast && <Toast message={toast.message} type={toast.type} onClear={() => setToast(null)} />}
+        {toast && (
+          <Toast message={toast.message} type={toast.type} onClear={() => setToast(null)} />
+        )}
       </AnimatePresence>
 
       {/* Top Bar */}
@@ -204,7 +228,18 @@ function Dashboard({
           </h1>
         </div>
 
-        {loadingTrips ? (
+        {tripsError ? (
+          <div className="glass-card py-16 px-6 text-center space-y-4">
+            <p className="font-serif text-2xl italic text-white">Unable to sync trips</p>
+            <p className="text-sm text-red-200/90 max-w-md mx-auto">{tripsError}</p>
+            <button
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center px-6 py-2.5 rounded-full bg-brand text-white text-sm font-medium hover:bg-brand/90 transition-colors"
+            >
+              Reload
+            </button>
+          </div>
+        ) : loadingTrips ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3].map((idx) => (
               <div key={idx} className="glass-card p-7 h-56 animate-pulse bg-white/[0.03]" />

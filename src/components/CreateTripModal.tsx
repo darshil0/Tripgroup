@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, Loader2, Sparkles } from 'lucide-react';
 import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { isValid, parseISO } from 'date-fns';
 import { useAuth } from './AuthContext';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { generateInviteCode } from '../lib/security';
@@ -69,6 +70,16 @@ export function CreateTripModal({
       return;
     }
 
+    if (formData.startDate && !isValid(parseISO(formData.startDate))) {
+      setError('Please enter a valid start date.');
+      return;
+    }
+
+    if (formData.endDate && !isValid(parseISO(formData.endDate))) {
+      setError('Please enter a valid end date.');
+      return;
+    }
+
     if (formData.startDate && formData.endDate && formData.endDate < formData.startDate) {
       setError('End date must be on or after the start date.');
       return;
@@ -91,10 +102,13 @@ export function CreateTripModal({
       const tripRef = doc(collection(db, 'trips'));
       const inviteCode = generateInviteCode(20);
       const tripName = (
-        formData.name.trim() ||
-        (chosen ? chosen.destination : `${destination} Trip`)
+        formData.name.trim() || (chosen ? chosen.destination : `${destination} Trip`)
       ).slice(0, 100);
-      const budget = Math.max(0, Math.round(chosen ? chosen.estimatedCost : Number(formData.budget)));
+      const rawBudget = chosen ? Number(chosen.estimatedCost) : Number(formData.budget);
+      const budget = Math.max(
+        0,
+        Math.min(1000000, Math.round(Number.isFinite(rawBudget) ? rawBudget : 0))
+      );
       const displayName = (user.displayName || user.email?.split('@')[0] || 'Organizer').slice(
         0,
         100

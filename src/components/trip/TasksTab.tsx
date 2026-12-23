@@ -1,14 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { format, isValid, parseISO } from 'date-fns';
 import { Check, ListChecks, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
-import {
-  addDoc,
-  collection,
-  deleteDoc,
-  doc,
-  serverTimestamp,
-  updateDoc,
-} from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { useAuth } from '../AuthContext';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import type { Participant, Task, TaskPriority, Trip } from '../../types';
@@ -177,9 +170,7 @@ export function TasksTab({
                 onClick={() => setFilter(opt.id)}
                 className={cn(
                   'px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap',
-                  filter === opt.id
-                    ? 'bg-white/15 text-white'
-                    : 'text-white/50 hover:text-white/80'
+                  filter === opt.id ? 'bg-white/15 text-white' : 'text-white/50 hover:text-white/80'
                 )}
               >
                 {opt.label}
@@ -221,7 +212,9 @@ export function TasksTab({
                 <button
                   type="button"
                   onClick={() => handleToggle(task)}
-                  aria-label={task.completed ? `Mark ${task.title} incomplete` : `Complete ${task.title}`}
+                  aria-label={
+                    task.completed ? `Mark ${task.title} incomplete` : `Complete ${task.title}`
+                  }
                   className={cn(
                     'mt-0.5 w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition-colors',
                     task.completed

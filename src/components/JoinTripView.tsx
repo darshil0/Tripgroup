@@ -23,8 +23,9 @@ export function JoinTripView({
   onJoined: (tripId: string) => void;
   onCancel: () => void;
 }) {
-  const { user, signIn } = useAuth();
+  const { user, signIn, authError } = useAuth();
   const [invite, setInvite] = useState<TripInvite | null>(null);
+  const [alreadyMember, setAlreadyMember] = useState(false);
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +40,7 @@ export function JoinTripView({
     const loadInvite = async () => {
       setLoading(true);
       setError(null);
+      setAlreadyMember(false);
       try {
         const snap = await getDoc(doc(db, 'invites', inviteCode));
         if (cancelled) return;
@@ -48,6 +50,21 @@ export function JoinTripView({
         } else {
           const data = normalizeData<TripInvite>({ inviteCode: snap.id, ...snap.data() });
           setInvite(data);
+          try {
+            const tripSnap = await getDoc(doc(db, 'trips', data.tripId));
+            if (!cancelled && tripSnap.exists()) {
+              const tripData = tripSnap.data();
+              const isMember =
+                tripData?.adminId === user.uid ||
+                (Array.isArray(tripData?.participantIds) &&
+                  tripData.participantIds.includes(user.uid));
+              if (isMember) {
+                setAlreadyMember(true);
+              }
+            }
+          } catch {
+            // Expected for non-members because trip reads are participant-scoped
+          }
         }
       } catch (err) {
         if (cancelled) return;
@@ -163,8 +180,13 @@ export function JoinTripView({
             <p className="text-sm text-white/60 leading-relaxed">
               Sign in with Google to view the trip details and join your group.
             </p>
+            {authError && (
+              <p className="text-sm text-red-300" role="alert">
+                {authError}
+              </p>
+            )}
             <button
-              onClick={() => signIn()}
+              onClick={() => signIn().catch(() => {})}
               className="w-full py-3 rounded-full bg-brand text-white text-sm font-medium hover:bg-brand/90 transition-colors"
             >
               Sign in with Google
@@ -208,7 +230,8 @@ export function JoinTripView({
               <div className="flex items-center gap-2.5">
                 <Users className="w-4 h-4 text-brand shrink-0" />
                 <span className="font-mono tabular-nums">
-                  {invite.participantCount} / {invite.groupSize} travelers · ${invite.budget} pp est.
+                  {invite.participantCount} / {invite.groupSize} travelers · ${invite.budget} pp
+                  est.
                 </span>
               </div>
             </div>
@@ -219,7 +242,9 @@ export function JoinTripView({
               </div>
             )}
 
-            {!invite.active ? (
+            {alreadyMember ? (
+              <p className="text-sm text-emerald-300">You&apos;re already a member of this trip.</p>
+            ) : !invite.active ? (
               <p className="text-sm text-amber-300">
                 This invite link has been reset by the organizer. Ask them for the latest link.
               </p>
@@ -232,23 +257,33 @@ export function JoinTripView({
             ) : null}
 
             <div className="flex flex-col gap-3">
-              <button
-                onClick={handleJoin}
-                disabled={!canJoin || joining}
-                className="w-full py-3 rounded-full bg-brand text-white text-sm font-medium hover:bg-brand/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
-              >
-                {joining ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Joining trip...
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="w-4 h-4" />
-                    Join trip
-                  </>
-                )}
-              </button>
+              {alreadyMember ? (
+                <button
+                  onClick={() => onJoined(invite.tripId)}
+                  className="w-full py-3 rounded-full bg-brand text-white text-sm font-medium hover:bg-brand/90 transition-colors inline-flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  Open trip
+                </button>
+              ) : (
+                <button
+                  onClick={handleJoin}
+                  disabled={!canJoin || joining}
+                  className="w-full py-3 rounded-full bg-brand text-white text-sm font-medium hover:bg-brand/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
+                >
+                  {joining ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Joining trip...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      Join trip
+                    </>
+                  )}
+                </button>
+              )}
               <button
                 onClick={onCancel}
                 className="w-full py-2.5 text-sm text-white/50 hover:text-white transition-colors"

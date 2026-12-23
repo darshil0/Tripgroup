@@ -1,8 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  calculateMemberBalances,
-  calculateSuggestedSettlements,
-} from './expenses';
+import { calculateMemberBalances, calculateSuggestedSettlements } from './expenses';
 import { getTripCountdown } from './countdown';
 import { buildTripIcs } from './calendar';
 import { generateInviteCode, getInitials, sanitizeHttpUrl } from './security';

@@ -185,7 +185,10 @@
       "properties": {
         "title": { "type": "string", "maxLength": 160 },
         "amount": { "type": "number" },
-        "category": { "type": "string", "enum": ["lodging", "transport", "food", "activity", "other"] },
+        "category": {
+          "type": "string",
+          "enum": ["lodging", "transport", "food", "activity", "other"]
+        },
         "paidById": { "type": "string", "maxLength": 128 },
         "paidByName": { "type": "string", "maxLength": 100 },
         "splitWithIds": { "type": "array" },

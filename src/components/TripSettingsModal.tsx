@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Copy, Loader2, RefreshCw } from 'lucide-react';
-import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { generateInviteCode } from '../lib/security';
 import { APP_CONFIG } from '../constants';
@@ -28,10 +28,12 @@ export function TripSettingsModal({
   const [rotating, setRotating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isCancelled = trip.status === TripStatus.CANCELLED;
   const inviteUrl = `${window.location.origin}/join/${trip.inviteCode}`;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCancelled) return;
     if (!name.trim() || !destination.trim()) {
       setError('Trip name and destination are required.');
       return;
@@ -71,7 +73,9 @@ export function TripSettingsModal({
       });
 
       if (trip.inviteCode) {
-        batch.update(doc(db, 'invites', trip.inviteCode), {
+        const inviteRef = doc(db, 'invites', trip.inviteCode);
+        const existingInvite = await getDoc(inviteRef);
+        const inviteMetadata = {
           tripName: cleanName,
           destination: cleanDest,
           startDate: startDate || null,
@@ -80,7 +84,18 @@ export function TripSettingsModal({
           groupSize: cleanSize,
           status,
           active: status === TripStatus.PLANNING,
-        });
+        };
+        if (existingInvite.exists()) {
+          batch.update(inviteRef, inviteMetadata);
+        } else {
+          batch.set(inviteRef, {
+            tripId: trip.id,
+            ...inviteMetadata,
+            participantCount: trip.participantCount,
+            createdBy: trip.adminId,
+            createdAt: serverTimestamp(),
+          });
+        }
       }
 
       await batch.commit();
@@ -98,6 +113,7 @@ export function TripSettingsModal({
   };
 
   const handleRotateInvite = async () => {
+    if (isCancelled) return;
     setRotating(true);
     setError(null);
     try {
@@ -125,9 +141,11 @@ export function TripSettingsModal({
       });
 
       if (trip.inviteCode) {
-        batch.update(doc(db, 'invites', trip.inviteCode), {
-          active: false,
-        });
+        const oldInviteRef = doc(db, 'invites', trip.inviteCode);
+        const oldInviteSnap = await getDoc(oldInviteRef);
+        if (oldInviteSnap.exists()) {
+          batch.update(oldInviteRef, { active: false });
+        }
       }
 
       await batch.commit();
@@ -160,6 +178,12 @@ export function TripSettingsModal({
       maxWidthClassName="max-w-xl"
     >
       <form onSubmit={handleSave} className="space-y-5">
+        {isCancelled && (
+          <div className="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-sm text-amber-200">
+            Cancelled trips are read-only and cannot be modified.
+          </div>
+        )}
+
         {error && (
           <div className="px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30 text-sm text-red-200">
             {error}
@@ -273,7 +297,7 @@ export function TripSettingsModal({
             <button
               type="button"
               onClick={handleRotateInvite}
-              disabled={rotating}
+              disabled={rotating || isCancelled}
               className="inline-flex items-center gap-1.5 text-xs text-white/60 hover:text-brand transition-colors disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${rotating ? 'animate-spin' : ''}`} />
@@ -310,7 +334,7 @@ export function TripSettingsModal({
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || isCancelled}
             className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-brand text-white text-sm font-medium hover:bg-brand/90 transition-colors disabled:opacity-50"
           >
             {saving && <Loader2 className="w-4 h-4 animate-spin" />}

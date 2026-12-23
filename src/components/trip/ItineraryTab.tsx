@@ -81,7 +81,8 @@ export function ItineraryTab({
     }));
   }, [items]);
 
-  const parsedStartDate = trip.startDate && isValid(parseISO(trip.startDate)) ? parseISO(trip.startDate) : null;
+  const parsedStartDate =
+    trip.startDate && isValid(parseISO(trip.startDate)) ? parseISO(trip.startDate) : null;
 
   const openCreate = (day = 1) => {
     setEditingItem(null);
@@ -106,7 +107,7 @@ export function ItineraryTab({
       location: item.location || '',
       category: item.category,
       notes: item.notes || '',
-      costEstimate: item.costEstimate ? String(item.costEstimate) : '',
+      costEstimate: item.costEstimate != null ? String(item.costEstimate) : '',
     });
     setIsFormOpen(true);
   };
@@ -272,7 +273,9 @@ export function ItineraryTab({
           <h3 className="font-serif text-3xl italic tracking-tight">Day-by-day itinerary</h3>
           <p className="text-sm text-white/50 mt-1">
             {items.length} planned {items.length === 1 ? 'stop' : 'stops'}
-            {groupedByDay.length > 0 ? ` across ${groupedByDay.length} ${groupedByDay.length === 1 ? 'day' : 'days'}` : ''}
+            {groupedByDay.length > 0
+              ? ` across ${groupedByDay.length} ${groupedByDay.length === 1 ? 'day' : 'days'}`
+              : ''}
           </p>
         </div>
 
@@ -286,7 +289,8 @@ export function ItineraryTab({
           </button>
           <button
             onClick={() => {
-              const nextStart = groupedByDay.length > 0 ? groupedByDay[groupedByDay.length - 1].day + 1 : 1;
+              const nextStart =
+                groupedByDay.length > 0 ? groupedByDay[groupedByDay.length - 1].day + 1 : 1;
               setAiStartDay(nextStart);
               setAiError(null);
               setIsAIOpen(true);
@@ -313,12 +317,16 @@ export function ItineraryTab({
           <CalendarPlus className="w-8 h-8 text-brand mx-auto mb-4 opacity-80" />
           <p className="font-serif text-2xl italic mb-2">No stops scheduled yet</p>
           <p className="text-sm text-white/50 max-w-md mx-auto mb-6">
-            Add activities, dinners, and transit manually, or ask AI to draft a starter itinerary for{' '}
-            {trip.destination}.
+            Add activities, dinners, and transit manually, or ask AI to draft a starter itinerary
+            for {trip.destination}.
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <button
-              onClick={() => setIsAIOpen(true)}
+              onClick={() => {
+                setAiStartDay(1);
+                setAiError(null);
+                setIsAIOpen(true);
+              }}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full border border-white/15 text-sm text-white hover:bg-white/[0.06] transition-colors"
             >
               <Sparkles className="w-4 h-4 text-brand" />
@@ -372,7 +380,9 @@ export function ItineraryTab({
                             <h5 className="text-base font-medium text-white">{item.title}</h5>
                             <span className="text-xs text-white/40">
                               · {item.category}
-                              {item.costEstimate ? ` · ~${formatCurrency(item.costEstimate)} pp` : ''}
+                              {item.costEstimate
+                                ? ` · ~${formatCurrency(item.costEstimate)} pp`
+                                : ''}
                             </span>
                           </div>
                           {item.location && (
@@ -382,7 +392,9 @@ export function ItineraryTab({
                             </p>
                           )}
                           {item.notes && (
-                            <p className="text-sm text-white/55 mt-1.5 leading-relaxed">{item.notes}</p>
+                            <p className="text-sm text-white/55 mt-1.5 leading-relaxed">
+                              {item.notes}
+                            </p>
                           )}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
@@ -646,7 +658,9 @@ export function ItineraryTab({
                     <div className="min-w-0">
                       <p className="text-xs font-mono text-brand tabular-nums mb-1">
                         Day {draft.dayNumber} · {draft.time} · {draft.category}
-                        {draft.costEstimate > 0 ? ` · ~${formatCurrency(draft.costEstimate)} pp` : ''}
+                        {draft.costEstimate > 0
+                          ? ` · ~${formatCurrency(draft.costEstimate)} pp`
+                          : ''}
                       </p>
                       <h5 className="text-sm font-medium text-white">{draft.title}</h5>
                       {draft.location && (

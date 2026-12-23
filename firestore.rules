@@ -287,6 +287,7 @@ service cloud.firestore {
           // Action: Invited traveler increments preview count atomically with join
           (existing().active == true &&
             existing().status == 'planning' &&
+            tripDoc(existing().tripId).inviteCode == inviteCode &&
             incoming().participantCount == existing().participantCount + 1 &&
             incoming().participantCount <= existing().groupSize &&
             incoming().diff(existing()).affectedKeys().hasOnly(['participantCount']) &&
@@ -324,17 +325,23 @@ service cloud.firestore {
           // Action: Trip admin updates trip details, dates, status, or invite code
           (existing().adminId == request.auth.uid &&
             existing().status != 'cancelled' &&
+            incoming().groupSize >= incoming().participantCount &&
+            (!(incoming().diff(existing()).affectedKeys().hasAny(['participantIds', 'participantCount'])) ||
+              incoming().participantIds.size() == incoming().participantCount) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'destination', 'startDate', 'endDate', 'budget', 'groupSize',
               'status', 'updatedAt', 'inviteCode', 'totalAmountDue', 'paidAmount',
               'participantCount', 'participantIds'
             ])) ||
-          // Action: Invited user joins atomically using the trip's secret inviteCode
+          // Action: Invited user joins atomically using the trip's active secret inviteCode
           (existing().status == 'planning' &&
             !(request.auth.uid in existing().participantIds) &&
             incoming().lastJoinInviteCode == existing().inviteCode &&
+            exists(/databases/$(database)/documents/invites/$(incoming().lastJoinInviteCode)) &&
+            get(/databases/$(database)/documents/invites/$(incoming().lastJoinInviteCode)).data.active == true &&
             request.auth.uid in incoming().participantIds &&
             incoming().participantIds.size() == existing().participantIds.size() + 1 &&
+            incoming().participantIds.size() == incoming().participantCount &&
             incoming().participantIds.hasAll(existing().participantIds) &&
             incoming().participantCount == existing().participantCount + 1 &&
             incoming().participantCount <= existing().groupSize &&
@@ -371,7 +378,7 @@ service cloud.firestore {
           incoming().role == existing().role &&
           incoming().joinedAt == existing().joinedAt && (
             (isOwner(userId) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'status', 'insuranceSelected'])) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'insuranceSelected'])) ||
             (isTripAdmin(tripId) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['status']))
           );
@@ -463,7 +470,11 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt && (
             (existing().closed == false &&
               incoming().diff(existing()).affectedKeys().hasOnly(['votes']) &&
-              incoming().votes.diff(existing().votes).affectedKeys().hasOnly([request.auth.uid])) ||
+              incoming().votes.diff(existing().votes).affectedKeys().hasOnly([request.auth.uid]) &&
+              (!(request.auth.uid in incoming().votes) ||
+                (incoming().votes[request.auth.uid] is string &&
+                  incoming().votes[request.auth.uid].size() >= 1 &&
+                  incoming().votes[request.auth.uid].size() <= 40))) ||
             ((existing().createdBy == request.auth.uid || isTripAdmin(tripId)) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['closed']))
           );

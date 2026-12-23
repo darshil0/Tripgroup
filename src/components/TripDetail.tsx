@@ -71,6 +71,7 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
   const [tasks, setTasks] = useState<Task[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [documents, setDocuments] = useState<TripDocument[]>([]);
+  const [listenerError, setListenerError] = useState<string | null>(null);
 
   const notify = (message: string, type: ToastType = 'info') => {
     setToast({ message, type });
@@ -78,12 +79,22 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
 
   useEffect(() => {
     setTrip(initialTrip);
+    setListenerError(null);
   }, [initialTrip.id]);
 
   useEffect(() => {
     if (!authReady || !user?.uid) return;
 
     const tripId = initialTrip.id;
+    const onListenerError = (err: unknown, op: OperationType, path: string) => {
+      try {
+        handleFirestoreError(err, op, path);
+      } catch {
+        setListenerError(
+          (prev) => prev || 'Some trip data could not sync. Check your connection or access.'
+        );
+      }
+    };
 
     const unsubTrip = onSnapshot(
       doc(db, 'trips', tripId),
@@ -92,7 +103,7 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
           setTrip(normalizeData<Trip>({ id: snap.id, ...snap.data() }));
         }
       },
-      (err) => handleFirestoreError(err, OperationType.GET, `trips/${tripId}`)
+      (err) => onListenerError(err, OperationType.GET, `trips/${tripId}`)
     );
 
     const unsubParticipants = onSnapshot(
@@ -102,17 +113,15 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
           snap.docs.map((d) => normalizeData<Participant>({ id: d.id, ...d.data() }))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `trips/${tripId}/participants`)
+      (err) => onListenerError(err, OperationType.LIST, `trips/${tripId}/participants`)
     );
 
     const unsubItinerary = onSnapshot(
       query(collection(db, 'trips', tripId, 'itinerary'), limit(200)),
       (snap) => {
-        setItinerary(
-          snap.docs.map((d) => normalizeData<ItineraryItem>({ id: d.id, ...d.data() }))
-        );
+        setItinerary(snap.docs.map((d) => normalizeData<ItineraryItem>({ id: d.id, ...d.data() })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `trips/${tripId}/itinerary`)
+      (err) => onListenerError(err, OperationType.LIST, `trips/${tripId}/itinerary`)
     );
 
     const unsubPolls = onSnapshot(
@@ -124,7 +133,7 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
             .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `trips/${tripId}/polls`)
+      (err) => onListenerError(err, OperationType.LIST, `trips/${tripId}/polls`)
     );
 
     const unsubExpenses = onSnapshot(
@@ -136,7 +145,7 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
             .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `trips/${tripId}/expenses`)
+      (err) => onListenerError(err, OperationType.LIST, `trips/${tripId}/expenses`)
     );
 
     const unsubSettlements = onSnapshot(
@@ -148,7 +157,7 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
             .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `trips/${tripId}/settlements`)
+      (err) => onListenerError(err, OperationType.LIST, `trips/${tripId}/settlements`)
     );
 
     const unsubTasks = onSnapshot(
@@ -156,19 +165,15 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
       (snap) => {
         setTasks(snap.docs.map((d) => normalizeData<Task>({ id: d.id, ...d.data() })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `trips/${tripId}/tasks`)
+      (err) => onListenerError(err, OperationType.LIST, `trips/${tripId}/tasks`)
     );
 
     const unsubMessages = onSnapshot(
-      query(
-        collection(db, 'trips', tripId, 'messages'),
-        orderBy('createdAt', 'asc'),
-        limit(200)
-      ),
+      query(collection(db, 'trips', tripId, 'messages'), orderBy('createdAt', 'asc'), limit(200)),
       (snap) => {
         setMessages(snap.docs.map((d) => normalizeData<Message>({ id: d.id, ...d.data() })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `trips/${tripId}/messages`)
+      (err) => onListenerError(err, OperationType.LIST, `trips/${tripId}/messages`)
     );
 
     const unsubDocs = onSnapshot(
@@ -180,7 +185,7 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
             .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `trips/${tripId}/documents`)
+      (err) => onListenerError(err, OperationType.LIST, `trips/${tripId}/documents`)
     );
 
     return () => {
@@ -251,7 +256,9 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
   return (
     <div className="min-h-screen bg-[#050505] border-grid">
       <AnimatePresence>
-        {toast && <Toast message={toast.message} type={toast.type} onClear={() => setToast(null)} />}
+        {toast && (
+          <Toast message={toast.message} type={toast.type} onClear={() => setToast(null)} />
+        )}
       </AnimatePresence>
 
       {/* Header */}
@@ -348,6 +355,21 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
 
       {/* Active Tab Content */}
       <main className="max-w-7xl mx-auto px-6 py-10 pb-20">
+        {listenerError && (
+          <div
+            role="alert"
+            className="mb-6 px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/30 flex items-center justify-between gap-4 text-sm text-red-200"
+          >
+            <span>{listenerError}</span>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="text-xs font-medium underline hover:text-white shrink-0"
+            >
+              Reload
+            </button>
+          </div>
+        )}
         <motion.div
           key={activeTab}
           initial={{ opacity: 0, y: 6 }}
