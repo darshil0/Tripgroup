@@ -127,15 +127,15 @@ export function TripSettingsModal({
 
       batch.set(doc(db, 'invites', nextCode), {
         tripId: trip.id,
-        tripName: name.trim().slice(0, 100) || trip.name,
-        destination: destination.trim().slice(0, 200) || trip.destination,
-        startDate: startDate || null,
-        endDate: endDate || null,
-        budget: Math.max(0, Math.round(Number(budget) || 0)),
-        groupSize: Number(groupSize),
+        tripName: trip.name,
+        destination: trip.destination,
+        startDate: trip.startDate || null,
+        endDate: trip.endDate || null,
+        budget: trip.budget,
+        groupSize: trip.groupSize,
         participantCount: trip.participantCount,
-        status,
-        active: status === TripStatus.PLANNING,
+        status: trip.status,
+        active: trip.status === TripStatus.PLANNING,
         createdBy: trip.adminId,
         createdAt: serverTimestamp(),
       });

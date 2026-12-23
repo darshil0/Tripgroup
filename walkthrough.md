@@ -1,5 +1,7 @@
 # Tripgroup Audit & Hardening Walkthrough
 
+> **Latest Pass (Zero-Trust Participant Validation):** All 11 collections in `firestore.rules` were audited and tightened for instant revocation of removed/declined members (`isActiveParticipantDoc`), atomic removal sync (`participants.delete`), admin anti-force-enrollment checks (`existing().participantIds.hasAll(incoming().participantIds)`), cross-member reference checks (`assigneeId`, `paidById`, `splitWithIds`, `fromUserId`, `toUserId` in `participantIds`), strict invite-to-trip cross-checks (`tripId`, `groupSize`, `participantCount`, `status`, `active`), `isValidId` enforcement on all identity fields, and persisted-trip metadata mirroring during invite rotation (`src/components/TripSettingsModal.tsx`). Deployed live via `fax.DeployRules` and passed `eslint` (`@firebase/eslint-plugin-security-rules`), `tsc`, `vite build`, and all 20 unit tests.
+
 # Security Summary
 
 ## Reviewed Files
