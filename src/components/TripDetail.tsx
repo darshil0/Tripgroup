@@ -1,22 +1,39 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { format, isValid, parseISO } from 'date-fns';
+import { format, formatDistanceToNow, isValid, parseISO } from 'date-fns';
 import {
+  Activity,
   ArrowLeft,
   BarChart3,
   Calendar,
   CalendarDays,
   FileText,
   ListChecks,
+  Loader2,
+  LogOut,
+  Luggage,
   MessageSquare,
   Receipt,
   Settings,
   Share2,
   Shield,
+  Sparkles,
+  Ticket,
   TrendingUp,
+  UserMinus,
   Users,
 } from 'lucide-react';
-import { collection, doc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  writeBatch,
+} from 'firebase/firestore';
 import { useAuth } from './AuthContext';
 import { db, handleFirestoreError, normalizeData, OperationType } from '../lib/firebase';
 import { getTripCountdown } from '../lib/countdown';
@@ -24,10 +41,13 @@ import { calculateMemberBalances, formatCurrency } from '../lib/expenses';
 import { getInitials } from '../lib/security';
 import { cn } from '../lib/utils';
 import { APP_CONFIG } from '../constants';
+import { getTripSummary, type TripSummaryResult } from '../services/geminiService';
 import type {
+  Booking,
   Expense,
   ItineraryItem,
   Message,
+  PackingItem,
   Participant,
   Poll,
   Settlement,
@@ -37,6 +57,8 @@ import type {
 } from '../types';
 import { TripSettingsModal } from './TripSettingsModal';
 import { ItineraryTab } from './trip/ItineraryTab';
+import { BookingsTab } from './trip/BookingsTab';
+import { PackingTab } from './trip/PackingTab';
 import { PollsTab } from './trip/PollsTab';
 import { ExpensesTab } from './trip/ExpensesTab';
 import { TasksTab } from './trip/TasksTab';
@@ -44,17 +66,65 @@ import { ChatTab } from './trip/ChatTab';
 import { DocumentsTab } from './trip/DocumentsTab';
 import { Toast, type ToastMessage, type ToastType } from './Toast';
 
-type TabId = 'overview' | 'itinerary' | 'polls' | 'expenses' | 'tasks' | 'chat' | 'docs';
+type TabId =
+  | 'overview'
+  | 'itinerary'
+  | 'bookings'
+  | 'packing'
+  | 'polls'
+  | 'expenses'
+  | 'tasks'
+  | 'chat'
+  | 'docs';
 
 const TABS: { id: TabId; label: string; icon: typeof TrendingUp }[] = [
   { id: 'overview', label: 'Overview', icon: TrendingUp },
   { id: 'itinerary', label: 'Itinerary', icon: CalendarDays },
+  { id: 'bookings', label: 'Bookings', icon: Ticket },
+  { id: 'packing', label: 'Packing', icon: Luggage },
   { id: 'polls', label: 'Polls', icon: BarChart3 },
   { id: 'expenses', label: 'Expenses', icon: Receipt },
   { id: 'tasks', label: 'Tasks', icon: ListChecks },
   { id: 'chat', label: 'Chat', icon: MessageSquare },
   { id: 'docs', label: 'Docs', icon: FileText },
 ];
+
+interface ActivityEntry {
+  id: string;
+  tab: TabId;
+  label: string;
+  detail: string;
+  timestamp: number;
+}
+
+function maxTimestamp(values: (number | undefined)[]): number {
+  let max = 0;
+  for (const v of values) {
+    if (typeof v === 'number' && Number.isFinite(v) && v > max) {
+      max = v;
+    }
+  }
+  return max;
+}
+
+function readSeenMap(storageKey: string): Record<string, number> | null {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, number>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSeenMap(storageKey: string, map: Record<string, number>): void {
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota or private-browsing failures
+  }
+}
 
 export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: () => void }) {
   const { user, authReady } = useAuth();
@@ -65,6 +135,8 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
 
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [itinerary, setItinerary] = useState<ItineraryItem[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [packing, setPacking] = useState<PackingItem[]>([]);
   const [polls, setPolls] = useState<Poll[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [settlements, setSettlements] = useState<Settlement[]>([]);
@@ -73,6 +145,19 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
   const [documents, setDocuments] = useState<TripDocument[]>([]);
   const [listenerError, setListenerError] = useState<string | null>(null);
 
+  // Member removal / leave inline confirmation state
+  const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [memberActionBusy, setMemberActionBusy] = useState(false);
+
+  // AI trip recap state
+  const [summary, setSummary] = useState<TripSummaryResult | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+
+  // Unread tab tracking persisted per user & trip in localStorage
+  const seenStorageKey = user?.uid ? `tripgroup_seen_${initialTrip.id}_${user.uid}` : null;
+  const [seenMap, setSeenMap] = useState<Record<string, number>>({});
+
   const notify = (message: string, type: ToastType = 'info') => {
     setToast({ message, type });
   };
@@ -80,7 +165,38 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
   useEffect(() => {
     setTrip(initialTrip);
     setListenerError(null);
+    setSummary(null);
+    setConfirmRemoveUid(null);
+    setConfirmLeave(false);
   }, [initialTrip.id]);
+
+  useEffect(() => {
+    if (!seenStorageKey) return;
+    const existing = readSeenMap(seenStorageKey);
+    if (existing) {
+      setSeenMap(existing);
+    } else {
+      const now = Date.now();
+      const seeded: Record<string, number> = {};
+      for (const t of TABS) seeded[t.id] = now;
+      writeSeenMap(seenStorageKey, seeded);
+      setSeenMap(seeded);
+    }
+  }, [seenStorageKey]);
+
+  const markTabSeen = (tabId: TabId) => {
+    if (!seenStorageKey) return;
+    setSeenMap((prev) => {
+      const next = { ...prev, [tabId]: Date.now() };
+      writeSeenMap(seenStorageKey, next);
+      return next;
+    });
+  };
+
+  const selectTab = (tabId: TabId) => {
+    setActiveTab(tabId);
+    markTabSeen(tabId);
+  };
 
   useEffect(() => {
     if (!authReady || !user?.uid) return;
@@ -122,6 +238,22 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
         setItinerary(snap.docs.map((d) => normalizeData<ItineraryItem>({ id: d.id, ...d.data() })));
       },
       (err) => onListenerError(err, OperationType.LIST, `trips/${tripId}/itinerary`)
+    );
+
+    const unsubBookings = onSnapshot(
+      query(collection(db, 'trips', tripId, 'bookings'), limit(100)),
+      (snap) => {
+        setBookings(snap.docs.map((d) => normalizeData<Booking>({ id: d.id, ...d.data() })));
+      },
+      (err) => onListenerError(err, OperationType.LIST, `trips/${tripId}/bookings`)
+    );
+
+    const unsubPacking = onSnapshot(
+      query(collection(db, 'trips', tripId, 'packing'), limit(200)),
+      (snap) => {
+        setPacking(snap.docs.map((d) => normalizeData<PackingItem>({ id: d.id, ...d.data() })));
+      },
+      (err) => onListenerError(err, OperationType.LIST, `trips/${tripId}/packing`)
     );
 
     const unsubPolls = onSnapshot(
@@ -192,6 +324,8 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
       unsubTrip();
       unsubParticipants();
       unsubItinerary();
+      unsubBookings();
+      unsubPacking();
       unsubPolls();
       unsubExpenses();
       unsubSettlements();
@@ -200,6 +334,172 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
       unsubDocs();
     };
   }, [authReady, user?.uid, initialTrip.id]);
+
+  // Latest timestamp per tab for unread dot indicators
+  const tabLatestTimestamps = useMemo<Record<TabId, number>>(
+    () => ({
+      overview: 0,
+      itinerary: maxTimestamp(itinerary.map((i) => i.updatedAt || i.createdAt)),
+      bookings: maxTimestamp(bookings.map((b) => b.updatedAt || b.createdAt)),
+      packing: maxTimestamp(packing.map((p) => p.updatedAt || p.createdAt)),
+      polls: maxTimestamp(polls.map((p) => p.createdAt)),
+      expenses: maxTimestamp([
+        ...expenses.map((e) => e.updatedAt || e.createdAt),
+        ...settlements.map((s) => s.createdAt),
+      ]),
+      tasks: maxTimestamp(tasks.map((t) => t.updatedAt || t.createdAt)),
+      chat: maxTimestamp(messages.map((m) => m.createdAt)),
+      docs: maxTimestamp(documents.map((d) => d.createdAt)),
+    }),
+    [itinerary, bookings, packing, polls, expenses, settlements, tasks, messages, documents]
+  );
+
+  // Keep the currently open tab marked seen as new live updates arrive
+  useEffect(() => {
+    if (!seenStorageKey || activeTab === 'overview') return;
+    const latest = tabLatestTimestamps[activeTab];
+    if (latest <= 0) return;
+    setSeenMap((prev) => {
+      if (latest <= (prev[activeTab] || 0)) return prev;
+      const next = { ...prev, [activeTab]: latest };
+      writeSeenMap(seenStorageKey, next);
+      return next;
+    });
+  }, [activeTab, seenStorageKey, tabLatestTimestamps]);
+
+  // Synthesize recent activity feed client-side across existing live listeners
+  const recentActivity = useMemo<ActivityEntry[]>(() => {
+    const entries: ActivityEntry[] = [];
+
+    for (const p of participants) {
+      if (p.joinedAt) {
+        entries.push({
+          id: `join-${p.userId}`,
+          tab: 'overview',
+          label: `${p.displayName} joined the trip`,
+          detail: 'Roster',
+          timestamp: p.joinedAt,
+        });
+      }
+    }
+    for (const item of itinerary) {
+      const ts = item.updatedAt || item.createdAt;
+      if (ts) {
+        entries.push({
+          id: `itin-${item.id}`,
+          tab: 'itinerary',
+          label: item.title,
+          detail: `Itinerary · Day ${item.dayNumber}`,
+          timestamp: ts,
+        });
+      }
+    }
+    for (const b of bookings) {
+      const ts = b.updatedAt || b.createdAt;
+      if (ts) {
+        entries.push({
+          id: `bk-${b.id}`,
+          tab: 'bookings',
+          label: b.title,
+          detail: `Booking · ${b.type}`,
+          timestamp: ts,
+        });
+      }
+    }
+    for (const item of packing) {
+      const ts = item.updatedAt || item.createdAt;
+      if (ts) {
+        entries.push({
+          id: `pack-${item.id}`,
+          tab: 'packing',
+          label: item.packed ? `Packed ${item.name}` : `Added ${item.name}`,
+          detail: 'Packing',
+          timestamp: ts,
+        });
+      }
+    }
+    for (const p of polls) {
+      if (p.createdAt) {
+        entries.push({
+          id: `poll-${p.id}`,
+          tab: 'polls',
+          label: p.question,
+          detail: p.closed ? 'Poll closed' : 'Poll open',
+          timestamp: p.createdAt,
+        });
+      }
+    }
+    for (const e of expenses) {
+      const ts = e.updatedAt || e.createdAt;
+      if (ts) {
+        entries.push({
+          id: `exp-${e.id}`,
+          tab: 'expenses',
+          label: `${e.title} · ${formatCurrency(e.amount)}`,
+          detail: `Paid by ${e.paidByName}`,
+          timestamp: ts,
+        });
+      }
+    }
+    for (const s of settlements) {
+      if (s.createdAt) {
+        entries.push({
+          id: `set-${s.id}`,
+          tab: 'expenses',
+          label: `${s.fromUserName} paid ${s.toUserName} ${formatCurrency(s.amount)}`,
+          detail: 'Settlement',
+          timestamp: s.createdAt,
+        });
+      }
+    }
+    for (const t of tasks) {
+      const ts = t.updatedAt || t.createdAt;
+      if (ts) {
+        entries.push({
+          id: `task-${t.id}`,
+          tab: 'tasks',
+          label: t.completed ? `Completed: ${t.title}` : t.title,
+          detail: 'Tasks',
+          timestamp: ts,
+        });
+      }
+    }
+    for (const m of messages) {
+      if (m.createdAt) {
+        entries.push({
+          id: `msg-${m.id}`,
+          tab: 'chat',
+          label: `${m.userName}: ${m.text}`,
+          detail: 'Chat',
+          timestamp: m.createdAt,
+        });
+      }
+    }
+    for (const d of documents) {
+      if (d.createdAt) {
+        entries.push({
+          id: `doc-${d.id}`,
+          tab: 'docs',
+          label: d.name,
+          detail: 'Docs',
+          timestamp: d.createdAt,
+        });
+      }
+    }
+
+    return entries.sort((a, b) => b.timestamp - a.timestamp).slice(0, 8);
+  }, [
+    participants,
+    itinerary,
+    bookings,
+    packing,
+    polls,
+    expenses,
+    settlements,
+    tasks,
+    messages,
+    documents,
+  ]);
 
   const countdown = useMemo(
     () => getTripCountdown(trip.startDate, trip.endDate),
@@ -250,8 +550,116 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
     }
   };
 
+  const removeMemberAtomic = async (targetUid: string, isSelfLeave: boolean) => {
+    if (!user) return;
+    if (targetUid === trip.adminId) {
+      notify('Trip admin cannot leave or be removed', 'error');
+      return;
+    }
+
+    const nextParticipantIds = trip.participantIds.filter((id) => id !== targetUid);
+    if (nextParticipantIds.length === trip.participantIds.length) {
+      setConfirmRemoveUid(null);
+      setConfirmLeave(false);
+      return;
+    }
+
+    setMemberActionBusy(true);
+    try {
+      const batch = writeBatch(db);
+      const tripRef = doc(db, 'trips', trip.id);
+      const participantRef = doc(db, 'trips', trip.id, 'participants', targetUid);
+
+      batch.update(tripRef, {
+        participantIds: nextParticipantIds,
+        participantCount: nextParticipantIds.length,
+        updatedAt: serverTimestamp(),
+      });
+      batch.delete(participantRef);
+
+      if (trip.inviteCode) {
+        const inviteRef = doc(db, 'invites', trip.inviteCode);
+        const inviteSnap = await getDoc(inviteRef);
+        if (inviteSnap.exists()) {
+          const inviteCount = Number(inviteSnap.data()?.participantCount) || 0;
+          if (inviteCount > 1 && inviteCount - 1 === nextParticipantIds.length) {
+            batch.update(inviteRef, {
+              participantCount: nextParticipantIds.length,
+            });
+          } else if (!isSelfLeave && inviteCount !== nextParticipantIds.length) {
+            batch.update(inviteRef, {
+              participantCount: Math.max(1, nextParticipantIds.length),
+            });
+          }
+        }
+      }
+
+      await batch.commit();
+      setConfirmRemoveUid(null);
+      setConfirmLeave(false);
+
+      if (isSelfLeave) {
+        onBack();
+      } else {
+        notify('Traveler removed from trip', 'info');
+      }
+    } catch (err) {
+      try {
+        handleFirestoreError(
+          err,
+          OperationType.WRITE,
+          `trips/${trip.id}/participants/${targetUid}`
+        );
+      } catch {
+        notify(
+          isSelfLeave ? 'Could not leave trip right now' : 'Could not remove traveler',
+          'error'
+        );
+      }
+    } finally {
+      setMemberActionBusy(false);
+    }
+  };
+
   const completedTasks = tasks.filter((t) => t.completed).length;
   const openPolls = polls.filter((p) => !p.closed).length;
+  const packedCount = packing.filter((p) => p.packed).length;
+
+  const handleGenerateSummary = async () => {
+    setSummaryLoading(true);
+    try {
+      const highlights = [...itinerary]
+        .sort(
+          (a, b) =>
+            a.dayNumber - b.dayNumber || (a.time || '99:99').localeCompare(b.time || '99:99')
+        )
+        .slice(0, 8)
+        .map((item) => `Day ${item.dayNumber}: ${item.title}`);
+
+      const result = await getTripSummary({
+        tripName: trip.name,
+        destination: trip.destination,
+        startDate: trip.startDate || undefined,
+        endDate: trip.endDate || undefined,
+        participantCount: participants.length || trip.participantCount,
+        budgetPerPerson: trip.budget,
+        totalSpent,
+        itineraryCount: itinerary.length,
+        bookingsCount: bookings.length,
+        openPolls,
+        completedTasks,
+        totalTasks: tasks.length,
+        packedCount,
+        totalPacking: packing.length,
+        itineraryHighlights: highlights,
+      });
+      setSummary(result);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not generate trip recap', 'error');
+    } finally {
+      setSummaryLoading(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#050505] border-grid">
@@ -334,12 +742,16 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
+            const hasUnread =
+              !active &&
+              tab.id !== 'overview' &&
+              tabLatestTimestamps[tab.id] > (seenMap[tab.id] || 0);
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => selectTab(tab.id)}
                 className={cn(
-                  'inline-flex items-center gap-2 px-4 py-3.5 border-b-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0',
+                  'relative inline-flex items-center gap-2 px-4 py-3.5 border-b-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0',
                   active
                     ? 'border-brand text-white'
                     : 'border-transparent text-white/50 hover:text-white/85'
@@ -347,6 +759,12 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
               >
                 <Icon className="w-4 h-4" />
                 {tab.label}
+                {hasUnread && (
+                  <span
+                    aria-label="New updates"
+                    className="w-1.5 h-1.5 rounded-full bg-brand shrink-0"
+                  />
+                )}
               </button>
             );
           })}
@@ -382,7 +800,7 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <button
                   type="button"
-                  onClick={() => setActiveTab('expenses')}
+                  onClick={() => selectTab('expenses')}
                   className="glass-card p-5 text-left hover:border-brand/50 transition-colors"
                 >
                   <p className="text-xs text-white/50 mb-1">Total expenses</p>
@@ -396,31 +814,35 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
 
                 <button
                   type="button"
-                  onClick={() => setActiveTab('itinerary')}
+                  onClick={() => selectTab('bookings')}
                   className="glass-card p-5 text-left hover:border-brand/50 transition-colors"
                 >
-                  <p className="text-xs text-white/50 mb-1">Itinerary stops</p>
-                  <p className="text-2xl font-mono tabular-nums text-white">{itinerary.length}</p>
-                  <p className="text-xs text-white/40 mt-1">
-                    {new Set(itinerary.map((i) => i.dayNumber)).size} scheduled days
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('tasks')}
-                  className="glass-card p-5 text-left hover:border-brand/50 transition-colors"
-                >
-                  <p className="text-xs text-white/50 mb-1">Tasks completed</p>
+                  <p className="text-xs text-white/50 mb-1">Bookings & stops</p>
                   <p className="text-2xl font-mono tabular-nums text-white">
-                    {completedTasks}/{tasks.length}
+                    {bookings.length} / {itinerary.length}
                   </p>
-                  <p className="text-xs text-white/40 mt-1">Shared checklist</p>
+                  <p className="text-xs text-white/40 mt-1">
+                    {bookings.length} reserved · {itinerary.length} planned
+                  </p>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setActiveTab('polls')}
+                  onClick={() => selectTab('packing')}
+                  className="glass-card p-5 text-left hover:border-brand/50 transition-colors"
+                >
+                  <p className="text-xs text-white/50 mb-1">Packing ready</p>
+                  <p className="text-2xl font-mono tabular-nums text-white">
+                    {packedCount}/{packing.length}
+                  </p>
+                  <p className="text-xs text-white/40 mt-1">
+                    {completedTasks}/{tasks.length} tasks done
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => selectTab('polls')}
                   className="glass-card p-5 text-left hover:border-brand/50 transition-colors"
                 >
                   <p className="text-xs text-white/50 mb-1">Open polls</p>
@@ -431,12 +853,78 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                 <div className="lg:col-span-2 space-y-6">
+                  {/* AI Trip Recap Card */}
+                  <div className="glass-card p-6 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-brand" />
+                        <h2 className="font-serif text-2xl italic">AI trip recap</h2>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleGenerateSummary}
+                        disabled={summaryLoading}
+                        className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-brand/40 text-xs font-medium text-brand hover:bg-brand/10 transition-colors disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {summaryLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        {summary ? 'Refresh recap' : 'Generate recap'}
+                      </button>
+                    </div>
+
+                    {!summary ? (
+                      <p className="text-sm text-white/50">
+                        Generate a crisp readiness snapshot covering your schedule, open polls,
+                        packing progress, and budget pace.
+                      </p>
+                    ) : (
+                      <div className="space-y-4 pt-1">
+                        <div>
+                          <h3 className="text-base font-medium text-white">{summary.headline}</h3>
+                          <p className="text-sm text-white/65 mt-1 leading-relaxed">
+                            {summary.overview}
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          {summary.highlights.length > 0 && (
+                            <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.08]">
+                              <p className="text-[11px] font-mono uppercase tracking-wider text-emerald-400 mb-2">
+                                Highlights
+                              </p>
+                              <ul className="space-y-1.5 text-xs text-white/75 list-disc list-inside">
+                                {summary.highlights.map((h, i) => (
+                                  <li key={i}>{h}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          {summary.reminders.length > 0 && (
+                            <div className="p-4 rounded-xl bg-white/[0.02] border border-white/[0.08]">
+                              <p className="text-[11px] font-mono uppercase tracking-wider text-amber-300 mb-2">
+                                Before you go
+                              </p>
+                              <ul className="space-y-1.5 text-xs text-white/75 list-disc list-inside">
+                                {summary.reminders.map((r, i) => (
+                                  <li key={i}>{r}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                        {summary.budgetNote && (
+                          <p className="text-xs font-mono text-white/55 border-t border-white/[0.08] pt-3">
+                            {summary.budgetNote}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Upcoming Itinerary Preview */}
                   <div className="glass-card p-6">
                     <div className="flex items-baseline justify-between gap-4 mb-5">
                       <h2 className="font-serif text-2xl italic">Up next</h2>
                       <button
-                        onClick={() => setActiveTab('itinerary')}
+                        onClick={() => selectTab('itinerary')}
                         className="text-xs text-brand hover:underline whitespace-nowrap"
                       >
                         Open itinerary
@@ -487,7 +975,7 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
                       </p>
                     </div>
                     <button
-                      onClick={() => setActiveTab('expenses')}
+                      onClick={() => selectTab('expenses')}
                       className="px-5 py-2.5 rounded-full border border-white/15 text-sm text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0"
                     >
                       View splits
@@ -517,42 +1005,153 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
                   </div>
                 </div>
 
-                {/* Members Roster */}
-                <div className="glass-card p-6 h-fit">
-                  <div className="flex items-baseline justify-between gap-3 mb-5">
-                    <h2 className="font-serif text-2xl italic">Travelers</h2>
-                    <span className="text-xs font-mono tabular-nums text-white/45">
-                      {participants.length} / {trip.groupSize}
-                    </span>
-                  </div>
-                  <div className="divide-y divide-white/[0.06]">
-                    {participants.map((p) => (
-                      <div key={p.userId} className="py-3 flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center overflow-hidden text-xs font-medium text-white/80 shrink-0">
-                          {p.photoURL ? (
-                            <img
-                              src={p.photoURL}
-                              alt={p.displayName}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
+                {/* Right column: Travelers Roster + Activity Feed */}
+                <div className="space-y-6">
+                  <div className="glass-card p-6 h-fit">
+                    <div className="flex items-baseline justify-between gap-3 mb-5">
+                      <h2 className="font-serif text-2xl italic">Travelers</h2>
+                      <span className="text-xs font-mono tabular-nums text-white/45">
+                        {participants.length} / {trip.groupSize}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-white/[0.06]">
+                      {participants.map((p) => {
+                        const canRemove = isAdmin && p.userId !== trip.adminId;
+                        const confirmingThis = confirmRemoveUid === p.userId;
+                        return (
+                          <div key={p.userId} className="py-3 flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center overflow-hidden text-xs font-medium text-white/80 shrink-0">
+                              {p.photoURL ? (
+                                <img
+                                  src={p.photoURL}
+                                  alt={p.displayName}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                getInitials(p.displayName)
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-sm text-white truncate">{p.displayName}</p>
+                              <p className="text-xs text-white/45 capitalize">{p.role}</p>
+                            </div>
+                            {canRemove && !confirmingThis && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRemoveUid(p.userId)}
+                                aria-label={`Remove ${p.displayName}`}
+                                className="p-1.5 text-white/35 hover:text-red-400 transition-colors shrink-0"
+                              >
+                                <UserMinus className="w-4 h-4" />
+                              </button>
+                            )}
+                            {canRemove && confirmingThis && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={memberActionBusy}
+                                  onClick={() => removeMemberAtomic(p.userId, false)}
+                                  className="px-2.5 py-1 rounded-full bg-red-500/20 border border-red-500/40 text-[11px] font-medium text-red-200 hover:bg-red-500/30 transition-colors disabled:opacity-50"
+                                >
+                                  Remove
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={memberActionBusy}
+                                  onClick={() => setConfirmRemoveUid(null)}
+                                  className="px-2 py-1 text-[11px] text-white/50 hover:text-white transition-colors"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-5 space-y-2.5">
+                      <button
+                        onClick={copyInviteLink}
+                        className="w-full py-2.5 rounded-xl border border-white/15 text-xs font-medium text-white hover:bg-white/[0.06] transition-colors"
+                      >
+                        Copy invite link
+                      </button>
+
+                      {!isAdmin && user && trip.participantIds.includes(user.uid) && (
+                        <div className="pt-1">
+                          {!confirmLeave ? (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmLeave(true)}
+                              className="w-full py-2 rounded-xl text-xs text-white/45 hover:text-red-300 hover:bg-red-500/10 inline-flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                              <LogOut className="w-3.5 h-3.5" />
+                              Leave trip
+                            </button>
                           ) : (
-                            getInitials(p.displayName)
+                            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 space-y-2.5">
+                              <p className="text-xs text-red-100">
+                                Leave <span className="font-medium">{trip.name}</span>? You will
+                                need a fresh invite link to rejoin.
+                              </p>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={memberActionBusy}
+                                  onClick={() => removeMemberAtomic(user.uid, true)}
+                                  className="flex-1 py-1.5 rounded-lg bg-red-500/25 border border-red-400/40 text-xs font-medium text-red-100 hover:bg-red-500/35 transition-colors disabled:opacity-50"
+                                >
+                                  {memberActionBusy ? 'Leaving...' : 'Confirm leave'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={memberActionBusy}
+                                  onClick={() => setConfirmLeave(false)}
+                                  className="px-3 py-1.5 text-xs text-white/60 hover:text-white transition-colors"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
                           )}
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm text-white truncate">{p.displayName}</p>
-                          <p className="text-xs text-white/45 capitalize">{p.role}</p>
-                        </div>
-                      </div>
-                    ))}
+                      )}
+                    </div>
                   </div>
-                  <button
-                    onClick={copyInviteLink}
-                    className="w-full mt-5 py-2.5 rounded-xl border border-white/15 text-xs font-medium text-white hover:bg-white/[0.06] transition-colors"
-                  >
-                    Copy invite link
-                  </button>
+
+                  {/* Activity Feed */}
+                  <div className="glass-card p-6 h-fit">
+                    <div className="flex items-center gap-2 mb-4">
+                      <Activity className="w-4 h-4 text-brand" />
+                      <h2 className="font-serif text-2xl italic">Recent activity</h2>
+                    </div>
+                    {recentActivity.length === 0 ? (
+                      <p className="text-sm text-white/45">
+                        Updates across itinerary, bookings, expenses, and chat will appear here.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-white/[0.06]">
+                        {recentActivity.map((entry) => (
+                          <button
+                            key={entry.id}
+                            type="button"
+                            onClick={() => selectTab(entry.tab)}
+                            className="w-full py-2.5 text-left hover:bg-white/[0.02] transition-colors rounded px-1 -mx-1"
+                          >
+                            <p className="text-xs text-white/85 truncate">{entry.label}</p>
+                            <p className="text-[11px] font-mono text-white/40 mt-0.5 flex items-center justify-between gap-2">
+                              <span className="truncate">{entry.detail}</span>
+                              <span className="shrink-0">
+                                {formatDistanceToNow(entry.timestamp, { addSuffix: true })}
+                              </span>
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -560,6 +1159,12 @@ export function TripDetail({ trip: initialTrip, onBack }: { trip: Trip; onBack: 
 
           {activeTab === 'itinerary' && (
             <ItineraryTab trip={trip} items={itinerary} onNotify={notify} />
+          )}
+          {activeTab === 'bookings' && (
+            <BookingsTab trip={trip} bookings={bookings} onNotify={notify} />
+          )}
+          {activeTab === 'packing' && (
+            <PackingTab trip={trip} participants={participants} items={packing} onNotify={notify} />
           )}
           {activeTab === 'polls' && (
             <PollsTab

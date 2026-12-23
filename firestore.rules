@@ -226,7 +226,8 @@ service cloud.firestore {
              ]) &&
              data.keys().hasOnly([
                'title', 'amount', 'category', 'paidById', 'paidByName',
-               'splitWithIds', 'date', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+               'splitWithIds', 'splitType', 'splitValues', 'date', 'notes',
+               'createdBy', 'createdAt', 'updatedAt'
              ]) &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
              data.amount is number && data.amount > 0 && data.amount <= 1000000 &&
@@ -235,6 +236,8 @@ service cloud.firestore {
              data.paidByName is string && data.paidByName.size() >= 1 && data.paidByName.size() <= 100 &&
              data.splitWithIds is list && data.splitWithIds.size() >= 1 && data.splitWithIds.size() <= 50 &&
              data.splitWithIds[0] is string &&
+             (!( 'splitType' in data ) || data.splitType == null || data.splitType in ['equal', 'exact', 'percentage']) &&
+             (!( 'splitValues' in data ) || data.splitValues == null || (data.splitValues is map && data.splitValues.size() <= 50)) &&
              data.date is string && data.date.size() >= 8 && data.date.size() <= 20 &&
              isValidOptionalString(data, 'notes', 400) &&
              isValidId(data.createdBy) &&
@@ -260,6 +263,43 @@ service cloud.firestore {
              isValidOptionalString(data, 'note', 240) &&
              isValidId(data.createdBy) &&
              data.createdAt is timestamp;
+    }
+
+    function isValidPackingItem(data) {
+      return data.keys().hasAll(['name', 'category', 'quantity', 'packed', 'createdBy', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'name', 'category', 'quantity', 'packed',
+               'assignedToId', 'assignedToName', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.category in ['clothing', 'toiletries', 'documents', 'electronics', 'gear', 'other'] &&
+             data.quantity is int && data.quantity >= 1 && data.quantity <= 99 &&
+             data.packed is bool &&
+             (!( 'assignedToId' in data ) || data.assignedToId == null || isValidId(data.assignedToId)) &&
+             isValidOptionalString(data, 'assignedToName', 100) &&
+             isValidId(data.createdBy) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll(['type', 'title', 'createdBy', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'type', 'title', 'provider', 'confirmationCode', 'startDateTime',
+               'endDateTime', 'location', 'cost', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+             ]) &&
+             data.type in ['flight', 'hotel', 'train', 'car', 'activity'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             isValidOptionalString(data, 'provider', 120) &&
+             isValidOptionalString(data, 'confirmationCode', 64) &&
+             isValidOptionalString(data, 'startDateTime', 40) &&
+             isValidOptionalString(data, 'endDateTime', 40) &&
+             isValidOptionalString(data, 'location', 200) &&
+             isValidOptionalNumber(data, 'cost', 0, 1000000) &&
+             isValidOptionalString(data, 'notes', 600) &&
+             isValidId(data.createdBy) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
     }
 
     // 4. Collection Rules
@@ -314,6 +354,15 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['participantCount']) &&
             existsAfter(/databases/$(database)/documents/trips/$(existing().tripId)/participants/$(request.auth.uid)) &&
             request.auth.uid in getAfter(/databases/$(database)/documents/trips/$(existing().tripId)).data.participantIds &&
+            getAfter(/databases/$(database)/documents/trips/$(existing().tripId)).data.participantCount == incoming().participantCount) ||
+          // Action: Member leaves atomically and decrements invite preview count
+          (tripExists(existing().tripId) &&
+            request.auth.uid in tripDoc(existing().tripId).participantIds &&
+            tripDoc(existing().tripId).adminId != request.auth.uid &&
+            !(request.auth.uid in getAfter(/databases/$(database)/documents/trips/$(existing().tripId)).data.participantIds) &&
+            incoming().participantCount == existing().participantCount - 1 &&
+            incoming().participantCount >= 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['participantCount']) &&
             getAfter(/databases/$(database)/documents/trips/$(existing().tripId)).data.participantCount == incoming().participantCount)
         );
       allow delete: if isVerifiedUser() && isValidId(inviteCode) && isTripAdmin(existing().tripId);
@@ -375,7 +424,19 @@ service cloud.firestore {
               'participantIds', 'participantCount', 'lastJoinInviteCode', 'updatedAt'
             ]) &&
             existsAfter(/databases/$(database)/documents/trips/$(tripId)/participants/$(request.auth.uid)) &&
-            getAfter(/databases/$(database)/documents/invites/$(incoming().lastJoinInviteCode)).data.participantCount == incoming().participantCount)
+            getAfter(/databases/$(database)/documents/invites/$(incoming().lastJoinInviteCode)).data.participantCount == incoming().participantCount) ||
+          // Action: Non-admin member leaves trip atomically
+          (existing().adminId != request.auth.uid &&
+            request.auth.uid in existing().participantIds &&
+            !(request.auth.uid in incoming().participantIds) &&
+            incoming().participantIds.size() == existing().participantIds.size() - 1 &&
+            existing().participantIds.hasAll(incoming().participantIds) &&
+            incoming().participantCount == existing().participantCount - 1 &&
+            incoming().participantIds.size() == incoming().participantCount &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'participantIds', 'participantCount', 'updatedAt'
+            ]) &&
+            !existsAfter(/databases/$(database)/documents/trips/$(tripId)/participants/$(request.auth.uid)))
         );
 
       allow delete: if isVerifiedUser() && isValidId(tripId) && existing().adminId == request.auth.uid;
@@ -417,8 +478,10 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly(['status']))
           );
         allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(userId) &&
-          isTripAdmin(tripId) && userId != request.auth.uid &&
-          !(userId in getAfter(/databases/$(database)/documents/trips/$(tripId)).data.participantIds);
+          !(userId in getAfter(/databases/$(database)/documents/trips/$(tripId)).data.participantIds) && (
+            (isTripAdmin(tripId) && userId != request.auth.uid) ||
+            (isOwner(userId) && !isTripAdmin(tripId))
+          );
       }
 
       // Messages Subcollection
@@ -545,7 +608,7 @@ service cloud.firestore {
             tripDoc(tripId).participantIds.hasAll(incoming().splitWithIds)) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'title', 'amount', 'category', 'paidById', 'paidByName',
-            'splitWithIds', 'date', 'notes', 'updatedAt'
+            'splitWithIds', 'splitType', 'splitValues', 'date', 'notes', 'updatedAt'
           ]);
         allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(expenseId) &&
           (isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().createdBy == request.auth.uid));
@@ -562,6 +625,56 @@ service cloud.firestore {
           incoming().toUserId in tripDoc(tripId).participantIds &&
           incoming().createdAt == request.time;
         allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(settlementId) &&
+          (isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().createdBy == request.auth.uid));
+      }
+
+      // Shared Packing List Subcollection
+      match /packing/{itemId} {
+        allow read: if isSignedIn() && isTripParticipant(tripId);
+        allow create: if isVerifiedUser() && isValidId(tripId) && isValidId(itemId) &&
+          isTripParticipant(tripId) &&
+          isValidPackingItem(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          (!( 'assignedToId' in incoming() ) || incoming().assignedToId == null ||
+            incoming().assignedToId in tripDoc(tripId).participantIds) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(tripId) && isValidId(itemId) &&
+          isTripParticipant(tripId) &&
+          isValidPackingItem(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (!(incoming().diff(existing()).affectedKeys().hasAny(['assignedToId'])) ||
+            !( 'assignedToId' in incoming() ) || incoming().assignedToId == null ||
+            incoming().assignedToId in tripDoc(tripId).participantIds) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'category', 'quantity', 'packed', 'assignedToId', 'assignedToName', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(itemId) &&
+          (isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().createdBy == request.auth.uid));
+      }
+
+      // Flight & Hotel Bookings Subcollection
+      match /bookings/{bookingId} {
+        allow read: if isSignedIn() && isTripParticipant(tripId);
+        allow create: if isVerifiedUser() && isValidId(tripId) && isValidId(bookingId) &&
+          isTripParticipant(tripId) &&
+          isValidBooking(incoming()) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() && isValidId(tripId) && isValidId(bookingId) &&
+          isTripParticipant(tripId) &&
+          isValidBooking(incoming()) &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'title', 'provider', 'confirmationCode', 'startDateTime',
+            'endDateTime', 'location', 'cost', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(tripId) && isValidId(bookingId) &&
           (isTripAdmin(tripId) || (isTripParticipant(tripId) && existing().createdBy == request.auth.uid));
       }
     }

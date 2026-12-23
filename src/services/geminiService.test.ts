@@ -14,7 +14,12 @@ vi.mock('../lib/firebase', () => ({
   auth: mockAuthState,
 }));
 
-import { getTripRecommendations, getSuggestedItinerary } from './geminiService';
+import {
+  getTripRecommendations,
+  getSuggestedItinerary,
+  getSuggestedPacking,
+  getTripSummary,
+} from './geminiService';
 
 describe('geminiService API client', () => {
   const originalFetch = globalThis.fetch;
@@ -115,6 +120,73 @@ describe('geminiService API client', () => {
 
     await expect(getTripRecommendations(4, 500, 'beach')).rejects.toThrow(
       'AI service is not configured.'
+    );
+  });
+
+  it('fetches packing suggestions from /api/ai/packing with bearer auth', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        items: [{ name: 'Travel adapter', category: 'electronics', quantity: 1 }],
+      }),
+    } as Response);
+
+    const items = await getSuggestedPacking({
+      destination: 'Lisbon, Portugal',
+      days: 5,
+      weather: 'sunny',
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0].name).toBe('Travel adapter');
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      '/api/ai/packing',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer test-id-token',
+        }),
+      })
+    );
+  });
+
+  it('fetches trip recap summary from /api/ai/summary with bearer auth', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        summary: {
+          headline: 'Almost ready for Lisbon',
+          overview: 'Solid plan with two bookings logged.',
+          highlights: ['Old town walk'],
+          reminders: ['Finish packing list'],
+          budgetNote: 'Spend is well under the group target.',
+        },
+      }),
+    } as Response);
+
+    const summary = await getTripSummary({
+      tripName: 'Lisbon Escape',
+      destination: 'Lisbon, Portugal',
+      participantCount: 4,
+      budgetPerPerson: 800,
+      totalSpent: 400,
+      itineraryCount: 3,
+      bookingsCount: 2,
+      openPolls: 1,
+      completedTasks: 2,
+      totalTasks: 4,
+      packedCount: 5,
+      totalPacking: 12,
+      itineraryHighlights: ['Day 1: Old town walk'],
+    });
+    expect(summary.headline).toBe('Almost ready for Lisbon');
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      '/api/ai/summary',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer test-id-token',
+        }),
+      })
     );
   });
 });

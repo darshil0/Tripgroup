@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { calculateMemberBalances, calculateSuggestedSettlements } from './expenses';
+import {
+  buildExpensesCsv,
+  calculateCategoryTotals,
+  calculateMemberBalances,
+  calculateSuggestedSettlements,
+} from './expenses';
 import { getTripCountdown } from './countdown';
 import { buildTripIcs } from './calendar';
 import { generateInviteCode, getInitials, sanitizeHttpUrl } from './security';
@@ -97,6 +102,115 @@ describe('expense splitting and settlement math', () => {
 
     const balances = calculateMemberBalances(sampleParticipants.slice(0, 2), expenses, recorded);
     expect(calculateSuggestedSettlements(balances)).toHaveLength(0);
+  });
+
+  it('handles exact amount splits accurately', () => {
+    const expenses: Expense[] = [
+      {
+        id: 'e-exact',
+        title: 'Hotel rooms',
+        amount: 250,
+        category: 'lodging',
+        paidById: 'u1',
+        paidByName: 'Alex Rivera',
+        splitWithIds: ['u1', 'u2', 'u3'],
+        splitType: 'exact',
+        splitValues: { u1: 100, u2: 90, u3: 60 },
+        date: '2026-07-02',
+        createdBy: 'u1',
+        createdAt: 1,
+      },
+    ];
+
+    const balances = calculateMemberBalances(sampleParticipants, expenses, []);
+    const byId = Object.fromEntries(balances.map((b) => [b.userId, b]));
+    expect(byId.u1.netBalance).toBe(150);
+    expect(byId.u2.netBalance).toBe(-90);
+    expect(byId.u3.netBalance).toBe(-60);
+  });
+
+  it('handles percentage splits with exact penny rounding', () => {
+    const expenses: Expense[] = [
+      {
+        id: 'e-pct',
+        title: 'Shared boat',
+        amount: 100,
+        category: 'activity',
+        paidById: 'u2',
+        paidByName: 'Maya Chen',
+        splitWithIds: ['u1', 'u2', 'u3'],
+        splitType: 'percentage',
+        splitValues: { u1: 50, u2: 33.33, u3: 16.67 },
+        date: '2026-07-03',
+        createdBy: 'u2',
+        createdAt: 1,
+      },
+    ];
+
+    const balances = calculateMemberBalances(sampleParticipants, expenses, []);
+    const shareSum = balances.reduce((acc, b) => acc + b.totalShare, 0);
+    const netSum = balances.reduce((acc, b) => acc + b.netBalance, 0);
+    expect(shareSum).toBeCloseTo(100, 2);
+    expect(Math.abs(netSum)).toBeLessThan(0.001);
+  });
+
+  it('aggregates category totals sorted descending', () => {
+    const expenses: Expense[] = [
+      {
+        id: 'e1',
+        title: 'Flight',
+        amount: 300,
+        category: 'transport',
+        paidById: 'u1',
+        paidByName: 'Alex Rivera',
+        splitWithIds: ['u1'],
+        date: '2026-07-01',
+        createdBy: 'u1',
+        createdAt: 1,
+      },
+      {
+        id: 'e2',
+        title: 'Dinner',
+        amount: 100,
+        category: 'food',
+        paidById: 'u1',
+        paidByName: 'Alex Rivera',
+        splitWithIds: ['u1'],
+        date: '2026-07-01',
+        createdBy: 'u1',
+        createdAt: 2,
+      },
+    ];
+
+    const totals = calculateCategoryTotals(expenses);
+    expect(totals).toHaveLength(2);
+    expect(totals[0].category).toBe('transport');
+    expect(totals[0].percentage).toBe(75);
+    expect(totals[1].category).toBe('food');
+    expect(totals[1].percentage).toBe(25);
+  });
+
+  it('exports RFC-4180 CSV with formula-injection neutralization', () => {
+    const expenses: Expense[] = [
+      {
+        id: 'e-csv',
+        title: '=SUM(A1:A2), "Cafe"',
+        amount: 42.5,
+        category: 'food',
+        paidById: 'u1',
+        paidByName: 'Alex Rivera',
+        splitWithIds: ['u1', 'u2'],
+        splitType: 'equal',
+        date: '2026-07-04',
+        notes: '+cmd|test',
+        createdBy: 'u1',
+        createdAt: 1,
+      },
+    ];
+
+    const csv = buildExpensesCsv(expenses, sampleParticipants);
+    expect(csv).toContain('"\'=SUM(A1:A2), ""Cafe"""');
+    expect(csv).toContain("'+cmd|test");
   });
 });
 

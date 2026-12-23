@@ -192,6 +192,8 @@
         "paidById": { "type": "string", "maxLength": 128 },
         "paidByName": { "type": "string", "maxLength": 100 },
         "splitWithIds": { "type": "array" },
+        "splitType": { "type": "string", "enum": ["equal", "exact", "percentage"] },
+        "splitValues": { "type": "object" },
         "date": { "type": "string", "format": "date", "maxLength": 20 },
         "notes": { "type": "string", "maxLength": 400 },
         "createdBy": { "type": "string", "maxLength": 128 },
@@ -234,6 +236,46 @@
         "createdBy",
         "createdAt"
       ]
+    },
+    "PackingItem": {
+      "title": "Packing Item",
+      "description": "Shared group packing checklist item.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "category": {
+          "type": "string",
+          "enum": ["clothing", "toiletries", "documents", "electronics", "gear", "other"]
+        },
+        "quantity": { "type": "integer" },
+        "packed": { "type": "boolean" },
+        "assignedToId": { "type": "string", "maxLength": 128 },
+        "assignedToName": { "type": "string", "maxLength": 100 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "quantity", "packed", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Flight, hotel, train, car, or activity reservation card with confirmation code.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["flight", "hotel", "train", "car", "activity"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "provider": { "type": "string", "maxLength": 120 },
+        "confirmationCode": { "type": "string", "maxLength": 64 },
+        "startDateTime": { "type": "string", "maxLength": 40 },
+        "endDateTime": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 200 },
+        "cost": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "title", "createdBy", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -280,6 +322,14 @@
     "/trips/{tripId}/settlements/{settlementId}": {
       "schema": "Settlement",
       "description": "Recorded reimbursement transfers."
+    },
+    "/trips/{tripId}/packing/{itemId}": {
+      "schema": "PackingItem",
+      "description": "Shared group packing checklist items."
+    },
+    "/trips/{tripId}/bookings/{bookingId}": {
+      "schema": "Booking",
+      "description": "Travel reservations with confirmation codes."
     }
   }
 }

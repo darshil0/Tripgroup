@@ -26,6 +26,49 @@ export interface ItineraryRequest {
   startDay?: number;
 }
 
+export type SuggestedPackingCategory =
+  'clothing' | 'toiletries' | 'documents' | 'electronics' | 'gear' | 'other';
+
+export interface SuggestedPackingItem {
+  name: string;
+  category: SuggestedPackingCategory;
+  quantity: number;
+}
+
+export interface PackingRequest {
+  destination: string;
+  days: number;
+  weather?: string;
+  style?: string;
+  existingItems?: string[];
+}
+
+export interface TripSummaryRequest {
+  tripName: string;
+  destination: string;
+  startDate?: string;
+  endDate?: string;
+  participantCount: number;
+  budgetPerPerson: number;
+  totalSpent: number;
+  itineraryCount: number;
+  bookingsCount: number;
+  openPolls: number;
+  completedTasks: number;
+  totalTasks: number;
+  packedCount: number;
+  totalPacking: number;
+  itineraryHighlights: string[];
+}
+
+export interface TripSummaryResult {
+  headline: string;
+  overview: string;
+  highlights: string[];
+  reminders: string[];
+  budgetNote: string;
+}
+
 async function fetchJsonWithTimeout<T>(
   url: string,
   body: Record<string, unknown>,
@@ -89,4 +132,27 @@ export async function getSuggestedItinerary(
     35000
   );
   return Array.isArray(data.items) ? data.items : [];
+}
+
+export async function getSuggestedPacking(
+  request: PackingRequest
+): Promise<SuggestedPackingItem[]> {
+  const data = await fetchJsonWithTimeout<{ items?: SuggestedPackingItem[] }>(
+    '/api/ai/packing',
+    { ...request },
+    30000
+  );
+  return Array.isArray(data.items) ? data.items : [];
+}
+
+export async function getTripSummary(request: TripSummaryRequest): Promise<TripSummaryResult> {
+  const data = await fetchJsonWithTimeout<{ summary?: TripSummaryResult }>(
+    '/api/ai/summary',
+    { ...request },
+    30000
+  );
+  if (!data.summary) {
+    throw new Error('No trip summary returned. Please try again.');
+  }
+  return data.summary;
 }

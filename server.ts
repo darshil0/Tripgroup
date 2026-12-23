@@ -288,6 +288,215 @@ app.post(
   }
 );
 
+app.post(
+  '/api/ai/packing',
+  requireFirebaseAuth,
+  aiRateLimit,
+  async (req: Request, res: Response) => {
+    const destination = sanitizeText(req.body?.destination, 200);
+    const days = parsePositiveInt(req.body?.days, 1, 30) ?? 5;
+    const weather = sanitizeText(req.body?.weather, 120) || 'mild, variable weather';
+    const style = sanitizeText(req.body?.style, 200) || 'balanced sightseeing and dining';
+    const existingItems = Array.isArray(req.body?.existingItems)
+      ? req.body.existingItems
+          .slice(0, 30)
+          .map((item: unknown) => sanitizeText(item, 80))
+          .filter(Boolean)
+      : [];
+
+    if (!destination) {
+      res.status(400).json({ error: 'A destination is required to generate a packing list.' });
+      return;
+    }
+
+    try {
+      const ai = getAIClient();
+      const skipNote =
+        existingItems.length > 0
+          ? ` Avoid repeating items already on the list: ${existingItems.join(', ')}.`
+          : '';
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: MODEL_NAME,
+          system_instruction:
+            'You are a practical group travel packer. Return a concise, non-duplicated shared packing checklist tailored to destination, duration, weather, and trip style. Categories must be strictly from clothing, toiletries, documents, electronics, gear, or other. Quantities should be integers between 1 and 99.',
+          input: `Suggest 12 to 18 essential packing items for a ${days}-day group trip to ${destination}. Expected weather: ${weather}. Trip style: ${style}.${skipNote}`,
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                items: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      name: { type: 'string' },
+                      category: {
+                        type: 'string',
+                        enum: [
+                          'clothing',
+                          'toiletries',
+                          'documents',
+                          'electronics',
+                          'gear',
+                          'other',
+                        ],
+                      },
+                      quantity: { type: 'integer' },
+                    },
+                    required: ['name', 'category', 'quantity'],
+                  },
+                },
+              },
+              required: ['items'],
+            },
+          },
+        })
+      );
+
+      const raw = interaction.output_text?.trim() || '{"items":[]}';
+      let parsed: { items?: unknown };
+      try {
+        parsed = JSON.parse(raw) as { items?: unknown };
+      } catch {
+        res.status(502).json({ error: 'Received an unexpected AI response format. Please retry.' });
+        return;
+      }
+
+      const validCategories = new Set([
+        'clothing',
+        'toiletries',
+        'documents',
+        'electronics',
+        'gear',
+        'other',
+      ]);
+      const rawItems = Array.isArray(parsed?.items) ? parsed.items : [];
+      const items = rawItems
+        .slice(0, 25)
+        .map((item) => {
+          const entry = item as { name?: unknown; category?: unknown; quantity?: unknown };
+          const cat = typeof entry?.category === 'string' ? entry.category.toLowerCase() : 'other';
+          return {
+            name: sanitizeText(entry?.name, 120),
+            category: validCategories.has(cat) ? cat : 'other',
+            quantity: parsePositiveInt(entry?.quantity, 1, 99) ?? 1,
+          };
+        })
+        .filter((item) => Boolean(item.name));
+
+      res.json({ items });
+    } catch (error) {
+      console.error('AI packing error:', error);
+      const mapped = mapAIError(error);
+      res.status(mapped.status).json({ error: mapped.message });
+    }
+  }
+);
+
+app.post(
+  '/api/ai/summary',
+  requireFirebaseAuth,
+  aiRateLimit,
+  async (req: Request, res: Response) => {
+    const tripName = sanitizeText(req.body?.tripName, 120);
+    const destination = sanitizeText(req.body?.destination, 200);
+    const startDate = sanitizeText(req.body?.startDate, 30);
+    const endDate = sanitizeText(req.body?.endDate, 30);
+    const participantCount = parsePositiveInt(req.body?.participantCount, 0, 50) ?? 1;
+    const budgetPerPerson = parsePositiveNumber(req.body?.budgetPerPerson, 0, 100000) ?? 0;
+    const totalSpent = parsePositiveNumber(req.body?.totalSpent, 0, 5000000) ?? 0;
+    const itineraryCount = parsePositiveInt(req.body?.itineraryCount, 0, 500) ?? 0;
+    const bookingsCount = parsePositiveInt(req.body?.bookingsCount, 0, 200) ?? 0;
+    const openPolls = parsePositiveInt(req.body?.openPolls, 0, 100) ?? 0;
+    const completedTasks = parsePositiveInt(req.body?.completedTasks, 0, 500) ?? 0;
+    const totalTasks = parsePositiveInt(req.body?.totalTasks, 0, 500) ?? 0;
+    const packedCount = parsePositiveInt(req.body?.packedCount, 0, 500) ?? 0;
+    const totalPacking = parsePositiveInt(req.body?.totalPacking, 0, 500) ?? 0;
+    const itineraryHighlights = Array.isArray(req.body?.itineraryHighlights)
+      ? req.body.itineraryHighlights
+          .slice(0, 8)
+          .map((h: unknown) => sanitizeText(h, 100))
+          .filter(Boolean)
+      : [];
+
+    if (!destination) {
+      res.status(400).json({ error: 'A destination is required to summarize this trip.' });
+      return;
+    }
+
+    try {
+      const ai = getAIClient();
+      const dateText = startDate ? `${startDate}${endDate ? ` to ${endDate}` : ''}` : 'dates TBD';
+      const highlightsText =
+        itineraryHighlights.length > 0
+          ? ` Sample stops: ${itineraryHighlights.join('; ')}.`
+          : ' No itinerary stops scheduled yet.';
+
+      const interaction = await withRetry(() =>
+        ai.interactions.create({
+          model: MODEL_NAME,
+          system_instruction:
+            'You are a concise editorial travel concierge. Summarize a group trip readiness snapshot with warmth and precision. Keep headline under 8 words, overview to 2 sentences, highlights to 2-4 crisp bullets, reminders to 2-4 actionable bullets grounded strictly in the provided stats, and budgetNote to 1 sentence.',
+          input: `Trip "${tripName || destination}" to ${destination} (${dateText}). Travelers: ${participantCount}. Budget per person: $${Math.round(budgetPerPerson)}. Total logged spend: $${Math.round(totalSpent)}. Itinerary stops: ${itineraryCount}. Bookings saved: ${bookingsCount}. Open polls: ${openPolls}. Tasks done: ${completedTasks}/${totalTasks}. Packing checked: ${packedCount}/${totalPacking}.${highlightsText}`,
+          store: false,
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                headline: { type: 'string' },
+                overview: { type: 'string' },
+                highlights: { type: 'array', items: { type: 'string' } },
+                reminders: { type: 'array', items: { type: 'string' } },
+                budgetNote: { type: 'string' },
+              },
+              required: ['headline', 'overview', 'highlights', 'reminders', 'budgetNote'],
+            },
+          },
+        })
+      );
+
+      const raw = interaction.output_text?.trim() || '{}';
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        res.status(502).json({ error: 'Received an unexpected AI response format. Please retry.' });
+        return;
+      }
+
+      res.json({
+        summary: {
+          headline: sanitizeText(parsed.headline, 120) || 'Trip readiness recap',
+          overview: sanitizeText(parsed.overview, 420),
+          highlights: Array.isArray(parsed.highlights)
+            ? parsed.highlights
+                .slice(0, 5)
+                .map((h: unknown) => sanitizeText(h, 160))
+                .filter(Boolean)
+            : [],
+          reminders: Array.isArray(parsed.reminders)
+            ? parsed.reminders
+                .slice(0, 5)
+                .map((r: unknown) => sanitizeText(r, 160))
+                .filter(Boolean)
+            : [],
+          budgetNote: sanitizeText(parsed.budgetNote, 240),
+        },
+      });
+    } catch (error) {
+      console.error('AI summary error:', error);
+      const mapped = mapAIError(error);
+      res.status(mapped.status).json({ error: mapped.message });
+    }
+  }
+);
+
 app.all('/api/*', (_req: Request, res: Response) => {
   res.status(404).json({ error: 'API route not found.' });
 });

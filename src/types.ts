@@ -140,6 +140,11 @@ export interface Poll {
   createdAt: number;
 }
 
+export type ExpenseSplitType = 'equal' | 'exact' | 'percentage';
+export type PackingCategory =
+  'clothing' | 'toiletries' | 'documents' | 'electronics' | 'gear' | 'other';
+export type BookingType = 'flight' | 'hotel' | 'train' | 'car' | 'activity';
+
 export interface Expense {
   id: string;
   title: string;
@@ -148,6 +153,8 @@ export interface Expense {
   paidById: string;
   paidByName: string;
   splitWithIds: string[];
+  splitType?: ExpenseSplitType;
+  splitValues?: Record<string, number> | null;
   date: string;
   notes?: string | null;
   createdBy: string;
@@ -165,4 +172,33 @@ export interface Settlement {
   note?: string | null;
   createdBy: string;
   createdAt: number;
+}
+
+export interface PackingItem {
+  id: string;
+  name: string;
+  category: PackingCategory;
+  quantity: number;
+  packed: boolean;
+  assignedToId?: string | null;
+  assignedToName?: string | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt?: number;
+}
+
+export interface Booking {
+  id: string;
+  type: BookingType;
+  title: string;
+  provider?: string | null;
+  confirmationCode?: string | null;
+  startDateTime?: string | null;
+  endDateTime?: string | null;
+  location?: string | null;
+  cost?: number | null;
+  notes?: string | null;
+  createdBy: string;
+  createdAt: number;
+  updatedAt?: number;
 }
