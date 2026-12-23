@@ -1,7 +1,7 @@
 ---
 title: Tripgroup Design System
 description: Design system tokens, typography, and component patterns implemented in Tripgroup.
-version: 2.0.1
+version: 2.1.0
 owner: Design & Engineering
 tags:
   - design-system
@@ -59,6 +59,7 @@ Loaded from Google Fonts in `src/index.css`:
 - **Landing (`src/App.tsx`)**: Full-viewport hero with atmospheric backdrop, display wordmark, inline auth error messaging, and Google sign-in button.
 - **Dashboard (`src/App.tsx`)**: Top header bar with trip creation and sign-out actions, responsive 1–3 column grid of trip `glass-card` items, live countdowns, inline listener error recovery, and dedicated loading/unavailable states for direct `/trips/:tripId` URLs.
 - **JoinTripView (`src/components/JoinTripView.tsx`)**: Focused invite preview card for `/join/:inviteCode` showing trip metadata, existing-member detection (**Open trip**), auth errors, and atomic join button.
-- **TripDetail (`src/components/TripDetail.tsx`)**: Editorial header banner with countdown card, copy-invite and settings actions, inline listener error banner, and sticky 7-tab navigation (`Overview`, `Itinerary`, `Polls`, `Expenses`, `Tasks`, `Chat`, `Docs`).
-- **Trip Feature Tabs (`src/components/trip/`)**: `ItineraryTab` (day-by-day schedule, AI draft modal, `.ics` export), `PollsTab` (voting cards with animated bar fills), `ExpensesTab` (KPI summary strip, ledger, member balances, suggested settlements), `TasksTab` (filterable checklist with priority and assignees), `ChatTab` (real-time thread), and `DocumentsTab` (categorized `http(s)` links).
-- **Modals & Primitives**: `Modal`, `CreateTripModal`, `TripSettingsModal` (including cancelled-trip read-only notice and invite rotation), `Toast` (fixed bottom-center notifications), and `ErrorBoundary`.
+- **TripDetail (`src/components/TripDetail.tsx`)**: Editorial header banner with countdown card, **Export**, **Copy invite**, and **Settings** actions, inline listener error banner, sticky 9-tab navigation (`Overview`, `Itinerary`, `Bookings`, `Packing`, `Polls`, `Expenses`, `Tasks`, `Chat`, `Docs`) with unread dot indicators, AI trip recap card, recent-activity feed, and inline-confirmed member removal / leave-trip controls.
+- **Trip Feature Tabs (`src/components/trip/`)**: `ItineraryTab` (day-by-day schedule, AI draft modal, `.ics` export), `BookingsTab` (reservation cards with monospaced copyable confirmation codes), `PackingTab` (categorized checklist, readiness bar, AI starter modal), `PollsTab` (voting cards with animated bar fills), `ExpensesTab` (KPI summary strip, pure-SVG category spend donut chart + progress bars, equal/exact/percentage splits, ledger CSV export, member balances, suggested settlements), `TasksTab` (filterable checklist with priority and assignees), `ChatTab` (real-time thread), and `DocumentsTab` (categorized `http(s)` links).
+- **Modals & Primitives**: `Modal`, `CreateTripModal`, `ExportTripModal` (item count preview, optional AI recap toggle, PDF dossier and CSV download actions), `TripSettingsModal` (including cancelled-trip read-only notice and invite rotation), `Toast` (fixed bottom-center notifications), and `ErrorBoundary`.
+- **Print-Ready PDF Dossier (`src/lib/exportTrip.ts`)**: Uses a light editorial paper layout (white background, `#121214` ink, `#FF6321` terracotta accents, obsidian header banner, serif italic section headings, monospaced tabular numbers, and horizontal spend bars) for readable printing without excessive dark ink.

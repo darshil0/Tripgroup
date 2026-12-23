@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.1.0] - 2026-12-22
+
+### Added
+
+- **Full Trip Summary Export (`src/lib/exportTrip.ts`, `src/components/ExportTripModal.tsx`)**: Added an **Export** button in the trip header opening a preview modal with counts of included records and an optional AI recap toggle. Downloads either a print-ready editorial **PDF** dossier (dynamically loaded via `jsPDF` with pagination, KPI strip, spend bars, and normalized Latin-1 text) or a unified RFC-4180 **CSV** workbook with spreadsheet formula-injection neutralization.
+- **Bookings & Confirmations (`src/components/trip/BookingsTab.tsx`)**: Added reservation cards for flights, hotels, trains, car rentals, and activities with provider info, date/times, location, cost, notes, type filters, and monospaced confirmation codes with one-click copy feedback.
+- **Shared Packing List & AI Starter Generator (`src/components/trip/PackingTab.tsx`)**: Added categorized packing items (`clothing`, `toiletries`, `documents`, `electronics`, `gear`, `other`) with progress bar, quantity, member assignment, filters (`All`, `Unpacked`, `Packed`, `Mine`), and AI starter suggestions with single-add or batch **Save all**.
+- **New AI Endpoints (`server.ts`, `src/services/geminiService.ts`)**: Added authenticated, rate-limited `POST /api/ai/packing` and `POST /api/ai/summary` routes using `gemini-helium` (`ai.interactions.create`, `store: false`, structured JSON schemas, strict output sanitization, and `502` parse guards).
+- **Member Removal & Leave-Trip Controls (`src/components/TripDetail.tsx`, `firestore.rules`)**: Added inline-confirmed admin removal for non-admin travelers and non-admin self-leave controls using atomic `writeBatch` updates across `trips`, `participants`, and `invites` (when present and consistent).
+- **Flexible Expense Splitting, Spend Chart & CSV Export (`src/lib/expenses.ts`, `src/components/trip/ExpensesTab.tsx`)**: Added **equal**, **exact dollar**, and **percentage** split modes (with live remaining-balance validation, largest-remainder penny rounding, and even-distribution quick fill), a pure-SVG category spend donut chart with progress bars, and formula-safe expense ledger CSV download.
+- **Overview Activity Feed, AI Recap Card & Unread Tab Indicators (`src/components/TripDetail.tsx`)**: Synthesized a clickable recent-activity feed client-side from live listeners (zero extra DB reads), added an AI trip recap card on Overview, and added per-trip/per-user unread tab dots stored in `localStorage`.
+
+### Changed & Hardened
+
+- **Zero-Trust Firestore Rules & Blueprint (`firestore.rules`, `firebase-blueprint.json`)**: Added `packing` and `bookings` collections, extended `expenses` with `splitType` and `splitValues`, added atomic non-admin leave-trip and invite decrement rules, enforced active-participant status validation (`isActiveParticipantDoc`), prevented admin force-enrollment, validated cross-member IDs against `participantIds`, and verified invite-to-trip field consistency.
+- **Expanded Tests (`src/lib/planning.test.ts`, `src/services/geminiService.test.ts`)**: Added coverage for exact/percentage splits, category totals, expenses CSV escaping, unified trip summary CSV export, `getSuggestedPacking`, and `getTripSummary` (5 test files, 27 tests passing).
+
 ## [2.0.1] - 2026-12-22
 
 ### Security & Hardening

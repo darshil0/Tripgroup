@@ -30,6 +30,8 @@ The remaining Firestore listeners in `src/components/TripDetail.tsx` and documen
 - `trips/{tripId}` — direct document listener (`onSnapshot`).
 - `trips/{tripId}/participants` — unfiltered collection read (`limit(50)`).
 - `trips/{tripId}/itinerary` — unfiltered collection read (`limit(200)`), grouped and sorted client-side.
+- `trips/{tripId}/bookings` — unfiltered collection read (`limit(100)`), filtered and sorted client-side by `startDateTime`.
+- `trips/{tripId}/packing` — unfiltered collection read (`limit(200)`), grouped and filtered client-side by category and packed state.
 - `trips/{tripId}/polls` — unfiltered collection read (`limit(50)`), sorted client-side by `createdAt`.
 - `trips/{tripId}/expenses` — unfiltered collection read (`limit(200)`), sorted client-side by `date`.
 - `trips/{tripId}/settlements` — unfiltered collection read (`limit(200)`), sorted client-side by `createdAt`.
